@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.6
+
+- Added an in-stream keyboard button beside the quick menu.
+- When three-finger zoom is enabled, a four-finger tap opens the keyboard.
+- Three-finger zoom and pan now require exactly three fingers; adding a fourth finger stops the zoom gesture.
+
 ## v0.5
 
 - Added an in-app check for updates from the public GitHub release feed; no GitHub sign-in is needed.

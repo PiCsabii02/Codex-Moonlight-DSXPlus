@@ -110,11 +110,15 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private SimHubDsxUdpReceiver simHubDsxReceiver;
     private View blackScreenOverlay;
     private ImageButton quickMenuButton;
+    private ImageButton keyboardButton;
     private boolean blackScreenActive;
     private boolean magnifierEnabled;
     private boolean pinchZoomEnabled;
     private boolean zoomFollowsMouse;
     private boolean zoomGestureActive;
+    private boolean zoomGestureBlocked;
+    private boolean fourFingerKeyboardCandidate;
+    private long fourFingerDownTime;
     private float zoomLevel = 1.5f;
     private float zoomTranslateX;
     private float zoomTranslateY;
@@ -328,6 +332,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         notificationOverlayView = findViewById(R.id.notificationOverlay);
         blackScreenOverlay = findViewById(R.id.blackScreenOverlay);
         quickMenuButton = findViewById(R.id.quickMenuButton);
+        keyboardButton = findViewById(R.id.keyboardButton);
+        keyboardButton.setOnClickListener(v -> toggleKeyboard());
         quickMenuButton.setVisibility(View.GONE);
         quickMenuButton.setOnClickListener(v -> showQuickMenu());
         SharedPreferences quickPrefs = PreferenceManager.getDefaultSharedPreferences(this);
@@ -1507,7 +1513,34 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private boolean handleZoomTouch(MotionEvent event) {
         if (!pinchZoomEnabled) return false;
         int action = event.getActionMasked();
-        if (action == MotionEvent.ACTION_POINTER_DOWN && event.getPointerCount() >= 3 && !zoomGestureActive) {
+        int pointerCount = event.getPointerCount();
+
+        // While three-finger zoom is enabled, a four-finger tap opens the keyboard.
+        if (action == MotionEvent.ACTION_POINTER_DOWN && pointerCount == 4) {
+            fourFingerKeyboardCandidate = true;
+            fourFingerDownTime = event.getEventTime();
+            zoomGestureBlocked = true;
+            zoomGestureActive = false;
+            for (TouchContext touchContext : touchContextMap) {
+                touchContext.cancelTouch();
+                touchContext.setPointerCount(0);
+            }
+            return true;
+        }
+
+        if (zoomGestureBlocked) {
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                boolean showKeyboard = fourFingerKeyboardCandidate && action == MotionEvent.ACTION_UP &&
+                        event.getEventTime() - fourFingerDownTime < THREE_FINGER_TAP_THRESHOLD;
+                zoomGestureBlocked = false;
+                fourFingerKeyboardCandidate = false;
+                if (showKeyboard) toggleKeyboard();
+            }
+            return true;
+        }
+
+        // Zoom and pan are recognized only with exactly three fingers.
+        if (action == MotionEvent.ACTION_POINTER_DOWN && pointerCount == 3 && !zoomGestureActive) {
             zoomGestureActive = true;
             magnifierEnabled = true;
             zoomLevel = Math.max(1.0f, zoomLevel);
@@ -1520,7 +1553,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             lastZoomCenterY = pointerCenterY(event);
             return true;
         }
-        if (zoomGestureActive && action == MotionEvent.ACTION_MOVE && event.getPointerCount() >= 3) {
+
+        if (zoomGestureActive && action == MotionEvent.ACTION_POINTER_DOWN && pointerCount > 3) {
+            zoomGestureBlocked = true;
+            zoomGestureActive = false;
+            return true;
+        }
+        if (zoomGestureActive && action == MotionEvent.ACTION_MOVE && pointerCount == 3) {
             float distance = pointerSpread(event);
             if (lastZoomDistance > 0) zoomLevel = Math.max(1.0f, Math.min(3.0f, zoomLevel * distance / lastZoomDistance));
             float centerX = pointerCenterX(event);
@@ -1535,15 +1574,15 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             return true;
         }
         if (zoomGestureActive && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL ||
-                (action == MotionEvent.ACTION_POINTER_UP && event.getPointerCount() <= 3))) {
+                (action == MotionEvent.ACTION_POINTER_UP && pointerCount == 3))) {
             zoomGestureActive = false;
+            if (action == MotionEvent.ACTION_POINTER_UP) zoomGestureBlocked = true;
             PreferenceManager.getDefaultSharedPreferences(this).edit().putFloat("quick_menu_zoom_level", zoomLevel).apply();
             return true;
         }
         if (zoomGestureActive && action == MotionEvent.ACTION_POINTER_UP) return true;
         return zoomGestureActive;
     }
-
     private static float pointerCenterX(MotionEvent event) {
         float center = 0;
         for (int i = 0; i < event.getPointerCount(); i++) center += event.getX(i);
@@ -1597,6 +1636,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         blackScreenOverlay.setVisibility(View.VISIBLE);
         blackScreenOverlay.bringToFront();
+        keyboardButton.setVisibility(View.GONE);
         quickMenuButton.setVisibility(View.GONE);
         WindowManager.LayoutParams displayAttributes = getWindow().getAttributes();
         displayAttributes.screenBrightness = 0.0f;
@@ -1610,6 +1650,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
 
         blackScreenOverlay.setVisibility(View.GONE);
+        keyboardButton.setVisibility(View.VISIBLE);
+        keyboardButton.bringToFront();
         quickMenuButton.setVisibility(View.VISIBLE);
         quickMenuButton.bringToFront();
         WindowManager.LayoutParams displayAttributes = getWindow().getAttributes();
@@ -2537,7 +2579,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     if (event.getPointerCount() == 1 &&
                             (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || (event.getFlags() & MotionEvent.FLAG_CANCELED) == 0)) {
                         // All fingers up
-                        if (event.getEventTime() - threeFingerDownTime < THREE_FINGER_TAP_THRESHOLD) {
+                        if (!pinchZoomEnabled && event.getEventTime() - threeFingerDownTime < THREE_FINGER_TAP_THRESHOLD) {
                             // This is a 3 finger tap to bring up the keyboard
                             toggleKeyboard();
                             return true;
@@ -2908,6 +2950,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 bitrateHandler.removeCallbacks(bitrateUpdater);
                 bitrateHandler.postDelayed(bitrateUpdater, 1000);
                 updatePipAutoEnter();
+                keyboardButton.setVisibility(View.VISIBLE);
                 quickMenuButton.setVisibility(View.VISIBLE);
 
                 // Hide the mouse cursor now after a short delay.
