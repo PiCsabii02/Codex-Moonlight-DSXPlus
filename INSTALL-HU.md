@@ -15,6 +15,7 @@ Az EF-61W projektoron is Androidos APK-ként telepíthető, ha az eszköz enged�
 2. Lépj ki SimHubból, és másold a DLL-t a SimHub plugin mappájába, a jelenlegi telepítésben ez `C:\Program Files (x86)\SimHub\User.SimHubDsxTriggers.dll`.
 3. Indítsd újra SimHubot és DSX-et. A SimHub pluginban használd a **Test direct DSX trigger vibration** gombot a PC-hez közvetlenül csatlakoztatott DualSense próbájához.
 4. Moonlight használatakor a telefon/projektor IP-címe szerepeljen a SimHub klienslistájában. Mindkét oldalon állíts be saját, legalább 8 karakteres bridge kulcsot; a projekt szándékosan nem tartalmaz alapértelmezett kulcsot.
+5. Frissítéshez nyisd meg a **Settings → Gamepad settings → Check for app updates** sort. Első alkalommal engedélyezd, hogy a Moonlight frissítést kérjen az Androidtól. Minden telepítést az Android telepítőjében külön jóvá kell hagyni.
 
 A PC alvó módba küldéséhez SimHubnak futnia kell, a plugin kliens-IP-listájában szerepelnie kell az aktuális Moonlight eszköz IP-címének, és a Windows tűzfalon engedélyezni kell a bejövő UDP 6970 forgalmat a privát hálózaton.
 

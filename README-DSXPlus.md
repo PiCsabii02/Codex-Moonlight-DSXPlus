@@ -25,6 +25,10 @@ The floating screen-dim button is now the stream quick menu. It includes screen 
 
 The PC list context menu includes **Put PC to sleep** two entries below Wake-on-LAN. This command requires the updated SimHub plugin DLL in the release assets, SimHub running on the PC, the same bridge key in Moonlight and SimHub, the phone IP entered in SimHub's Client IP address list, and inbound UDP 6970 allowed through Windows Firewall on the private network. The plugin checks both the key and sender IP before asking Windows to sleep.
 
+## In-app updates
+
+Open **Settings → Gamepad settings → Check for app updates**. The client queries the public GitHub Releases API without a GitHub login, verifies the APK's published SHA-256 digest and matching package/signing certificate, then stages the APK with Android's PackageInstaller. Android requires the user to allow Moonlight as an install source and confirm each update in the system installer; silent installs are not available to a normal sideloaded app.
+
 ## Protocol reference
 
 The Bluetooth haptics-only packet layout is based on public DualSense protocol work from [awalol/DS5Dongle](https://github.com/awalol/DS5Dongle), which documents report `0x32`, 3 kHz stereo haptics samples, and the Bluetooth CRC framing. No DSX binaries or private DSX interfaces are included. Review the upstream MPL-2.0 license before copying any upstream implementation code into this project.

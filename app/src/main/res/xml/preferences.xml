@@ -160,6 +160,10 @@
             android:title="@string/title_checkbox_gamepad_motion_fallback"
             android:summary="@string/summary_checkbox_gamepad_motion_fallback"
             android:defaultValue="false" />
+        <com.limelight.preferences.UpdateCheckerPreference
+            android:key="check_for_updates"
+            android:title="Check for app updates"
+            android:summary="Checks the public GitHub release feed and opens Android's installer when an update is available." />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/category_input_settings"
         android:key="category_input_settings">

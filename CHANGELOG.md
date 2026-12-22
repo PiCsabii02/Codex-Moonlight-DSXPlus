@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.5
+
+- Added an in-app check for updates from the public GitHub release feed; no GitHub sign-in is needed.
+- Downloads are checked against the GitHub SHA-256 digest and installed package/signing certificate before Android's installer is opened.
+- Android still requires per-app unknown-source permission and user confirmation for each update.
+
 ## v0.4
 
 - Changed pinch zoom and panning to require three fingers so two-finger scrolling remains available during a stream.

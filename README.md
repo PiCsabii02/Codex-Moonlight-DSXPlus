@@ -4,7 +4,7 @@
 
 Moonlight and DSX/DSX+ are referenced only to identify the upstream project and compatibility targets. This fork is not endorsed by or affiliated with their maintainers or rights holders.
 
-The DSX+ fork's experimental features, limitations, installation notes, and release history are described in [README-DSXPlus.md](README-DSXPlus.md), [INSTALL-HU.md](INSTALL-HU.md), and [CHANGELOG.md](CHANGELOG.md).
+The DSX+ fork's experimental features, limitations, installation notes, release history, and third-party notices are described in [README-DSXPlus.md](README-DSXPlus.md), [INSTALL-HU.md](INSTALL-HU.md), [CHANGELOG.md](CHANGELOG.md), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 [![AppVeyor Build Status](https://ci.appveyor.com/api/projects/status/232a8tadrrn8jv0k/branch/master?svg=true)](https://ci.appveyor.com/project/cgutman/moonlight-android/branch/master)
 [![Translation Status](https://hosted.weblate.org/widgets/moonlight/-/moonlight-android/svg-badge.svg)](https://hosted.weblate.org/projects/moonlight/moonlight-android/)
