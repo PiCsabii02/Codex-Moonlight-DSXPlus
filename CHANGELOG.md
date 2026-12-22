@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.7
+
+- Fixed update signing to match v0.5 and earlier installs.
+- Added an update button to the home screen.
+- Added a "Download only" choice that saves the verified APK to the device's Downloads folder.
+
 ## v0.6
 
 - Added an in-stream keyboard button beside the quick menu.

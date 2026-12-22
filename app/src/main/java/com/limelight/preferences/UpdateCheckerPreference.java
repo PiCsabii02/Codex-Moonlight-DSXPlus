@@ -3,6 +3,7 @@ package com.limelight.preferences;
 import android.app.AlertDialog;
 import android.app.PendingIntent;
 import android.content.Context;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
@@ -10,10 +11,13 @@ import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.preference.Preference;
 import android.provider.Settings;
+import android.provider.MediaStore;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -48,6 +52,10 @@ public class UpdateCheckerPreference extends Preference {
     @Override
     protected void onClick() {
         super.onClick();
+        startUpdateCheck();
+    }
+
+    public void startUpdateCheck() {
         setEnabled(false);
         setSummary("Checking the public GitHub release feed…");
         new Thread(this::checkForUpdate, "MoonlightUpdateCheck").start();
@@ -95,7 +103,8 @@ public class UpdateCheckerPreference extends Preference {
                 new AlertDialog.Builder(getContext())
                         .setTitle("Moonlight DSX+ " + tag + " is available")
                         .setMessage(notes.isEmpty() ? "Download and install this update?" : notes)
-                        .setPositiveButton("Download and install", (dialog, which) -> downloadAndInstall(downloadUrl, digest.substring(7), tag))
+                        .setPositiveButton("Download and install", (dialog, which) -> downloadUpdate(downloadUrl, digest.substring(7), tag, true))
+                        .setNeutralButton("Download only", (dialog, which) -> downloadUpdate(downloadUrl, digest.substring(7), tag, false))
                         .setNegativeButton(android.R.string.cancel, null)
                         .show();
             });
@@ -136,8 +145,8 @@ public class UpdateCheckerPreference extends Preference {
         return parsed;
     }
 
-    private void downloadAndInstall(String url, String expectedSha256, String tag) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+    private void downloadUpdate(String url, String expectedSha256, String tag, boolean install) {
+        if (install && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                 !getContext().getPackageManager().canRequestPackageInstalls()) {
             new AlertDialog.Builder(getContext())
                     .setTitle("Allow Moonlight DSX+ updates")
@@ -181,15 +190,26 @@ public class UpdateCheckerPreference extends Preference {
                 if (!actualSha256.equalsIgnoreCase(expectedSha256)) {
                     throw new Exception("The downloaded APK's SHA-256 digest does not match the GitHub release metadata");
                 }
-                verifyPackageAndSigner(apkFile);
-                startPackageInstaller(apkFile);
-                mainHandler.post(() -> {
-                    setSummary("Android's installer is waiting for your confirmation.");
-                    setEnabled(true);
-                });
+                if (install) {
+                    verifyPackageAndSigner(apkFile);
+                    startPackageInstaller(apkFile);
+                    mainHandler.post(() -> {
+                        setSummary("Android's installer is waiting for your confirmation.");
+                        setEnabled(true);
+                    });
+                } else {
+                    verifyPackageAndVersion(apkFile);
+                    saveToDownloads(apkFile, tag);
+                    apkFile.delete();
+                    mainHandler.post(() -> {
+                        setSummary("Downloaded " + tag + " to Downloads.");
+                        setEnabled(true);
+                        Toast.makeText(getContext(), "APK saved to Downloads", Toast.LENGTH_LONG).show();
+                    });
+                }
             } catch (Exception e) {
                 if (apkFile != null) apkFile.delete();
-                postMessage("Update install failed", e.getMessage() == null ? e.toString() : e.getMessage());
+                postMessage(install ? "Update install failed" : "Update download failed", e.getMessage() == null ? e.toString() : e.getMessage());
             }
         }, "MoonlightUpdateDownload").start();
     }
@@ -231,6 +251,55 @@ public class UpdateCheckerPreference extends Preference {
         }
     }
 
+    private void verifyPackageAndVersion(File apkFile) throws Exception {
+        PackageManager packageManager = getContext().getPackageManager();
+        int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+        PackageInfo installed = packageManager.getPackageInfo(getContext().getPackageName(), flags);
+        PackageInfo downloaded = packageManager.getPackageArchiveInfo(apkFile.getAbsolutePath(), flags);
+        if (downloaded == null || !getContext().getPackageName().equals(downloaded.packageName)) {
+            throw new Exception("The downloaded APK is not this Moonlight DSX+ app");
+        }
+        long installedVersion = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? installed.getLongVersionCode() : installed.versionCode;
+        long downloadedVersion = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? downloaded.getLongVersionCode() : downloaded.versionCode;
+        if (downloadedVersion <= installedVersion) throw new Exception("The downloaded APK is not newer than the installed app");
+    }
+
+    private Uri saveToDownloads(File apkFile, String tag) throws Exception {
+        String fileName = "Moonlight-DSXPlus-" + tag + ".apk";
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
+            values.put(MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive");
+            values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+            values.put(MediaStore.Downloads.IS_PENDING, 1);
+            Uri uri = getContext().getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (uri == null) throw new Exception("Could not create the APK in Downloads");
+            try (InputStream input = new FileInputStream(apkFile);
+                 OutputStream output = getContext().getContentResolver().openOutputStream(uri, "w")) {
+                if (output == null) throw new Exception("Could not open the APK in Downloads");
+                byte[] buffer = new byte[64 * 1024];
+                int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            } catch (Exception e) {
+                getContext().getContentResolver().delete(uri, null, null);
+                throw e;
+            }
+            ContentValues ready = new ContentValues();
+            ready.put(MediaStore.Downloads.IS_PENDING, 0);
+            getContext().getContentResolver().update(uri, ready, null, null);
+            return uri;
+        }
+        File downloads = getContext().getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        if (downloads == null || (!downloads.isDirectory() && !downloads.mkdirs())) throw new Exception("Could not access the app Downloads folder");
+        File destination = new File(downloads, fileName);
+        try (InputStream input = new FileInputStream(apkFile); OutputStream output = new FileOutputStream(destination)) {
+            byte[] buffer = new byte[64 * 1024];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+        }
+        return Uri.fromFile(destination);
+    }
     private void startPackageInstaller(File apkFile) throws Exception {
         PackageInstaller installer = getContext().getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
