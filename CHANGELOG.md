@@ -1,0 +1,43 @@
+# Changelog
+
+## v0.4
+
+- Changed pinch zoom and panning to require three fingers so two-finger scrolling remains available during a stream.
+- Removed the shared demo pairing key from the SimHub plugin defaults. Users must set their own bridge key in SimHub and Moonlight.
+- Marked the repository as an unofficial, work-in-progress fork and disclosed that approximately 90% of the project was AI-generated.
+
+## v0.3
+
+- Marked mouse-follow zoom as WIP because it currently does not work. Pinch zoom and two-finger panning remain available.
+
+## v0.2
+
+- Fixed touchscreen pinch zoom and two-finger panning event routing.
+- Made mouse-follow zoom activate the magnifier and persist its state.
+- Added haptic buffering profiles: automatic, smooth, balanced, and low latency.
+- Automatic buffering reduces the haptics queue when Android audio playback is backed up; haptics are skipped for audio chunks Moonlight drops.
+
+## v0.1
+
+- Added show/hide customization for quick-menu functions, including audio-based haptics and rumble-to-haptics.
+- Added zoom level controls, pinch zoom, two-finger panning, and optional zoom-to-mouse behavior.
+- Increased trigger-vibration pulse duration, frequency, and available amplitude; start vibration at the first trigger position.
+- Added a direct DSX trigger-vibration test button in the SimHub plugin to compare PC output with Android output.
+- Initialize the controller lightbar and player LEDs to replace the default blinking blue state with steady warm light.
+- Updated version numbering to a simple v0.x series.
+
+## v12.2-codex.3 (previous series)
+
+- Added the stream quick menu, screen dimming, fixed magnifier, overlay/stat toggles, touchpad sensitivity, and trigger rumble threshold/strength controls.
+- Added the PC sleep command through the SimHub UDP bridge.
+
+## v12.2-codex.2
+
+- Added rumble-to-HD-haptics and the first trigger-rumble assist.
+- Refined the DualSense Bluetooth audio-haptics output.
+
+## v12.2-codex.1
+
+- First Moonlight Android build with the SimHub DSX bridge, Bluetooth DualSense output, touchpad mouse mode, and black-screen overlay.
+
+The v12.2-codex.1, .2, and .3 APKs remain available as assets on their original GitHub release pages.
