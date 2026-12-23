@@ -450,10 +450,28 @@ public class NvConnection {
         }).start();
     }
     
+    public interface MouseMotionListener {
+        void onMouseMotion(int x, int y, int width, int height, boolean absolute);
+    }
+
+    private volatile MouseMotionListener mouseMotionListener;
+
+    public void setMouseMotionListener(MouseMotionListener listener) {
+        mouseMotionListener = listener;
+    }
+
+    private void reportMouseMotion(int x, int y, int width, int height, boolean absolute) {
+        MouseMotionListener listener = mouseMotionListener;
+        if (listener != null) {
+            listener.onMouseMotion(x, y, width, height, absolute);
+        }
+    }
+
     public void sendMouseMove(final short deltaX, final short deltaY)
     {
         if (!isMonkey) {
             MoonBridge.sendMouseMove(deltaX, deltaY);
+            reportMouseMotion(deltaX, deltaY, 0, 0, false);
         }
     }
 
@@ -461,6 +479,7 @@ public class NvConnection {
     {
         if (!isMonkey) {
             MoonBridge.sendMousePosition(x, y, referenceWidth, referenceHeight);
+            reportMouseMotion(x, y, referenceWidth, referenceHeight, true);
         }
     }
 
@@ -468,6 +487,7 @@ public class NvConnection {
     {
         if (!isMonkey) {
             MoonBridge.sendMouseMoveAsMousePosition(deltaX, deltaY, referenceWidth, referenceHeight);
+            reportMouseMotion(deltaX, deltaY, referenceWidth, referenceHeight, false);
         }
     }
 

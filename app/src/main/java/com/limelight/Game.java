@@ -31,6 +31,7 @@ import com.limelight.nvstream.input.MouseButtonPacket;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.PreferenceConfiguration;
+import com.limelight.preferences.QuickStreamSettings;
 import com.limelight.ui.GameGestures;
 import com.limelight.ui.StreamView;
 import com.limelight.utils.Dialog;
@@ -115,6 +116,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private boolean magnifierEnabled;
     private boolean pinchZoomEnabled;
     private boolean zoomFollowsMouse;
+    private float mouseX = 0.5f;
+    private float mouseY = 0.5f;
+    private boolean keyboardAfterDialog;
     private boolean zoomGestureActive;
     private boolean zoomGestureBlocked;
     private boolean fourFingerKeyboardCandidate;
@@ -131,6 +135,19 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private boolean leftTriggerHeld;
     private boolean rightTriggerHeld;
     private AlertDialog quickMenuDialog;
+    private static final String FLOATING_KEYBOARD_PREF = "quick_menu_floating_keyboard";
+    private static final String[] QUICK_MENU_ITEMS = {
+            "screen", "stream_settings", "magnifier", "zoom_controls", "pinch_zoom", "zoom_mouse",
+            "triggers", "trigger_threshold", "trigger_strength", "rumble_haptics", "audio_haptics",
+            "haptic_quality", "gamepad", "stats", "touch_sensitivity"
+    };
+    private static final String[] QUICK_MENU_LABELS = {
+            "Elsötétítés", "Streambeállítások", "Nagyító", "Zoom szint −/+",
+            "3 ujjas zoom és pásztázás", "Egérkövető zoom", "Trigger rezgés be/ki",
+            "Trigger küszöb", "Trigger erősség", "Rumble to haptics", "Audio-alapú haptics",
+            "Haptika puffer / késés", "Gamepad overlay", "Statisztika és bitráta",
+            "Touchpad egér érzékenysége"
+    };
     private static final String QUICK_MENU_ORDER_PREF = "quick_menu_order";
     private static final String QUICK_MENU_VISIBLE_PREF = "quick_menu_visible";
     private static final String HAPTIC_BUFFERING_MODE_PREF = "quick_menu_haptic_buffering_mode";
@@ -343,7 +360,14 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         pinchZoomEnabled = quickPrefs.getBoolean("quick_menu_pinch_zoom", false);
         zoomFollowsMouse = quickPrefs.getBoolean("quick_menu_zoom_follows_mouse", false);
         zoomLevel = quickPrefs.getFloat("quick_menu_zoom_level", 1.5f);
-        magnifierEnabled = quickPrefs.getBoolean("quick_menu_magnifier_enabled", false) || zoomFollowsMouse;
+        magnifierEnabled = quickPrefs.getBoolean("quick_menu_magnifier_enabled", zoomFollowsMouse);
+        streamView.addOnLayoutChangeListener((view, left, top, right, bottom,
+                                             oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+                if (zoomFollowsMouse) centerZoomOnMouse();
+                else applyZoomTransform();
+            }
+        });
 
         performanceOverlayView = findViewById(R.id.performanceOverlay);
 
@@ -561,6 +585,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 new ComputerDetails.AddressTuple(host, port),
                 httpsPort, uniqueId, config,
                 PlatformBinding.getCryptoProvider(this), serverCert);
+        conn.setMouseMotionListener((x, y, width, height, absolute) ->
+                runOnUiThread(() -> trackMouseMotion(x, y, width, height, absolute)));
         controllerHandler = new ControllerHandler(this, conn, this, prefConfig);
         controllerHandler.setDualSenseBluetoothOutput(dualSenseOutput);
         keyboardTranslator = new KeyboardTranslator();
@@ -825,6 +851,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // With Android native pointer capture, capture is lost when focus is lost,
         // so it must be requested again when focus is regained.
         inputCaptureProvider.onWindowFocusChanged(hasFocus);
+        if (hasFocus && keyboardAfterDialog) {
+            streamView.post(this::openKeyboardAfterDialog);
+        }
     }
 
     private boolean isRefreshRateEqualMatch(float refreshRate) {
@@ -1110,6 +1139,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     protected void onDestroy() {
+        if (conn != null) conn.setMouseMotionListener(null);
         super.onDestroy();
         bitrateHandler.removeCallbacks(bitrateUpdater);
 
@@ -1244,6 +1274,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private void showQuickMenu() {
+        if (isFinishing() || isDestroyed()) return;
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -1252,12 +1283,20 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         ScrollView scroll = new ScrollView(this);
         scroll.addView(content);
 
-        String[] allItems = {"screen", "magnifier", "zoom_controls", "pinch_zoom", "zoom_mouse", "triggers", "trigger_threshold", "trigger_strength", "rumble_haptics", "audio_haptics", "haptic_quality", "gamepad", "stats", "touch_sensitivity"};
-        String defaults = android.text.TextUtils.join(",", allItems);
-        String[] order = prefs.getString(QUICK_MENU_ORDER_PREF, defaults).split(",");
-        java.util.Set<String> visible = new java.util.HashSet<>(java.util.Arrays.asList(
-                prefs.getString(QUICK_MENU_VISIBLE_PREF, defaults).split(",")));
-        for (String item : order) if (visible.contains(item)) addQuickMenuItem(content, item, prefs);
+        java.util.Set<String> visible = getVisibleQuickMenuItems(prefs);
+        java.util.List<String> order = getQuickMenuOrder(prefs);
+        String previousOrder = prefs.getString(QUICK_MENU_ORDER_PREF, "");
+        if (prefs.contains(QUICK_MENU_VISIBLE_PREF) &&
+                !java.util.Arrays.asList(previousOrder.split(",")).contains("stream_settings")) {
+            visible.add("stream_settings");
+            prefs.edit()
+                    .putString(QUICK_MENU_VISIBLE_PREF, android.text.TextUtils.join(",", visible))
+                    .putString(QUICK_MENU_ORDER_PREF, android.text.TextUtils.join(",", order))
+                    .apply();
+        }
+        for (String item : order) {
+            if (visible.contains(item)) addQuickMenuItem(content, item, prefs);
+        }
         Button reorder = new Button(this);
         reorder.setText("Testreszabás");
         reorder.setOnClickListener(v -> { quickMenuDialog.dismiss(); showQuickMenuCustomize(); });
@@ -1267,13 +1306,80 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         arrange.setOnClickListener(v -> { quickMenuDialog.dismiss(); showQuickMenuOrderEditor(); });
         content.addView(arrange);
 
-        quickMenuDialog = new AlertDialog.Builder(this).setTitle("Gyorsmenü")
+        quickMenuDialog = new AlertDialog.Builder(this).setCustomTitle(createQuickMenuHeader())
                 .setView(scroll).setNegativeButton("Bezárás", null).create();
         quickMenuDialog.show();
     }
 
+    private View createQuickMenuHeader() {
+        int pad = Math.round(16 * getResources().getDisplayMetrics().density);
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        header.setPaddingRelative(pad, pad / 2, pad, 0);
+
+        TextView title = new TextView(this);
+        title.setText("Gyorsmenü");
+        title.setTextAppearance(this, android.R.style.TextAppearance_Material_Title);
+        header.addView(title, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+
+        int buttonSize = Math.round(48 * getResources().getDisplayMetrics().density);
+        ImageButton keyboard = new ImageButton(this);
+        keyboard.setImageResource(R.drawable.ic_keyboard_white_24);
+        keyboard.setContentDescription(keyboardButton.getContentDescription());
+        android.util.TypedValue background = new android.util.TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackground, background, true);
+        keyboard.setBackgroundResource(background.resourceId);
+        keyboard.setOnClickListener(v -> {
+            keyboardAfterDialog = true;
+            quickMenuDialog.dismiss();
+            streamView.post(this::openKeyboardAfterDialog);
+        });
+        header.addView(keyboard, new LinearLayout.LayoutParams(buttonSize, buttonSize));
+        return header;
+    }
+
+    private void openKeyboardAfterDialog() {
+        if (keyboardAfterDialog && hasWindowFocus() && !isFinishing()) {
+            keyboardAfterDialog = false;
+            streamView.requestFocus();
+            toggleKeyboard();
+        }
+    }
+
+    private java.util.List<String> getQuickMenuOrder(SharedPreferences prefs) {
+        String defaults = android.text.TextUtils.join(",", QUICK_MENU_ITEMS);
+        java.util.List<String> order = new java.util.ArrayList<>(java.util.Arrays.asList(
+                prefs.getString(QUICK_MENU_ORDER_PREF, defaults).split(",")));
+        // Older versions saved explicit lists before the stream settings item existed.
+        if (!order.contains("stream_settings")) {
+            order.add(Math.min(1, order.size()), "stream_settings");
+        }
+        for (String item : QUICK_MENU_ITEMS) {
+            if (!order.contains(item)) order.add(item);
+        }
+        return order;
+    }
+
+    private java.util.Set<String> getVisibleQuickMenuItems(SharedPreferences prefs) {
+        String defaults = android.text.TextUtils.join(",", QUICK_MENU_ITEMS);
+        java.util.Set<String> visible = new java.util.HashSet<>(java.util.Arrays.asList(
+                prefs.getString(QUICK_MENU_VISIBLE_PREF, defaults).split(",")));
+        return visible;
+    }
+
     private void addQuickMenuItem(LinearLayout content, String item, SharedPreferences prefs) {
         switch (item) {
+            case "stream_settings": {
+                Button button = new Button(this);
+                button.setText("Streambeállítások");
+                button.setOnClickListener(v -> {
+                    quickMenuDialog.dismiss();
+                    new QuickStreamSettings(this, prefs).show(this::showQuickMenu);
+                });
+                content.addView(button);
+                break;
+            }
             case "screen": {
                 Button button = new Button(this);
                 button.setText("Képernyő elsötétítése");
@@ -1314,13 +1420,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 content.addView(check); break;
             }
             case "zoom_mouse": {
-                CheckBox check = new CheckBox(this); check.setText("Zoom follows mouse (WIP — currently not working)"); check.setChecked(zoomFollowsMouse);
+                CheckBox check = new CheckBox(this); check.setText("Egérkövető zoom"); check.setChecked(zoomFollowsMouse);
                 check.setOnCheckedChangeListener((b, checked) -> {
                     zoomFollowsMouse = checked;
                     if (checked) {
                         if (zoomLevel <= 1.0f) zoomLevel = 1.5f;
                         magnifierEnabled = true;
-                        applyZoomTransform();
+                        centerZoomOnMouse();
                     }
                     prefs.edit().putBoolean("quick_menu_zoom_follows_mouse", checked)
                             .putBoolean("quick_menu_magnifier_enabled", magnifierEnabled)
@@ -1473,26 +1579,29 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     private void showQuickMenuCustomize() {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
-        String[] items = {"screen", "magnifier", "zoom_controls", "pinch_zoom", "zoom_mouse", "triggers", "trigger_threshold", "trigger_strength", "rumble_haptics", "audio_haptics", "haptic_quality", "gamepad", "stats", "touch_sensitivity"};
-        String[] labels = {"Elsötétítés", "Nagyító be/ki", "Zoom szint −/+", "3 ujjas zoom és pásztázás", "Egérkövető zoom (WIP – jelenleg nem működik)", "Trigger rezgés be/ki", "Trigger küszöb", "Trigger erősség", "Rumble to haptics", "Audio-alapú haptics", "Haptika puffer / késés", "Gamepad overlay", "Statisztika és bitráta", "Touchpad egér érzékenysége"};
-        String defaults = android.text.TextUtils.join(",", items);
-        java.util.Set<String> visible = new java.util.HashSet<>(java.util.Arrays.asList(prefs.getString(QUICK_MENU_VISIBLE_PREF, defaults).split(",")));
+        java.util.Set<String> visible = getVisibleQuickMenuItems(prefs);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         ScrollView scroll = new ScrollView(this); scroll.addView(list);
-        for (int i = 0; i < items.length; i++) {
-            CheckBox check = new CheckBox(this); check.setText(labels[i]); check.setChecked(visible.contains(items[i]));
-            final String key = items[i];
+        CheckBox floatingKeyboard = new CheckBox(this);
+        floatingKeyboard.setText("Billentyűzetgomb a képernyő jobb felső sarkában");
+        floatingKeyboard.setChecked(prefs.getBoolean(FLOATING_KEYBOARD_PREF, false));
+        list.addView(floatingKeyboard);
+        for (int i = 0; i < QUICK_MENU_ITEMS.length; i++) {
+            String key = QUICK_MENU_ITEMS[i];
+            CheckBox check = new CheckBox(this);
+            check.setText(QUICK_MENU_LABELS[i]);
+            check.setChecked(visible.contains(key));
             check.setOnCheckedChangeListener((button, checked) -> { if (checked) visible.add(key); else visible.remove(key); });
             list.addView(check);
         }
         new AlertDialog.Builder(this).setTitle("Gyorsmenü testreszabása")
                 .setView(scroll)
                 .setPositiveButton("Mentés", (dialog, which) -> {
-                    java.util.List<String> order = new java.util.ArrayList<>(java.util.Arrays.asList(prefs.getString(QUICK_MENU_ORDER_PREF, defaults).split(",")));
-                    for (String item : items) if (!order.contains(item)) order.add(item);
                     prefs.edit().putString(QUICK_MENU_VISIBLE_PREF, android.text.TextUtils.join(",", visible))
-                            .putString(QUICK_MENU_ORDER_PREF, android.text.TextUtils.join(",", order)).apply();
+                            .putString(QUICK_MENU_ORDER_PREF, android.text.TextUtils.join(",", getQuickMenuOrder(prefs)))
+                            .putBoolean(FLOATING_KEYBOARD_PREF, floatingKeyboard.isChecked()).apply();
+                    updateFloatingKeyboardVisibility();
                     showQuickMenu();
                 })
                 .setNegativeButton("Mégse", (dialog, which) -> showQuickMenu()).show();
@@ -1500,20 +1609,34 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     private void applyZoomTransform() {
         if (streamView == null) return;
-        float maxX = Math.max(0, streamView.getWidth() * (zoomLevel - 1.0f) * 0.5f);
-        float maxY = Math.max(0, streamView.getHeight() * (zoomLevel - 1.0f) * 0.5f);
+        float scale = magnifierEnabled ? zoomLevel : 1.0f;
+        float maxX = streamView.getWidth() * (scale - 1.0f) * 0.5f;
+        float maxY = streamView.getHeight() * (scale - 1.0f) * 0.5f;
         zoomTranslateX = Math.max(-maxX, Math.min(maxX, zoomTranslateX));
         zoomTranslateY = Math.max(-maxY, Math.min(maxY, zoomTranslateY));
-        streamView.setScaleX(zoomLevel);
-        streamView.setScaleY(zoomLevel);
+        streamView.setScaleX(scale);
+        streamView.setScaleY(scale);
         streamView.setTranslationX(zoomTranslateX);
         streamView.setTranslationY(zoomTranslateY);
     }
 
-    private boolean handleZoomTouch(MotionEvent event) {
+    private float streamLeftInParent() {
+        return streamView.getX() + (1f - streamView.getScaleX()) * streamView.getPivotX();
+    }
+
+    private float streamTopInParent() {
+        return streamView.getY() + (1f - streamView.getScaleY()) * streamView.getPivotY();
+    }
+
+    private boolean handleZoomTouch(View view, MotionEvent event) {
         if (!pinchZoomEnabled) return false;
         int action = event.getActionMasked();
         int pointerCount = event.getPointerCount();
+        // Gestures must use the parent coordinates so zooming the SurfaceView
+        // does not change the measured finger positions between events.
+        float scale = view == streamView ? streamView.getScaleX() : 1f;
+        float offsetX = view == streamView ? streamLeftInParent() : 0f;
+        float offsetY = view == streamView ? streamTopInParent() : 0f;
 
         // While three-finger zoom is enabled, a four-finger tap opens the keyboard.
         if (action == MotionEvent.ACTION_POINTER_DOWN && pointerCount == 4) {
@@ -1548,9 +1671,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 touchContext.cancelTouch();
                 touchContext.setPointerCount(0);
             }
-            lastZoomDistance = pointerSpread(event);
-            lastZoomCenterX = pointerCenterX(event);
-            lastZoomCenterY = pointerCenterY(event);
+            lastZoomDistance = pointerSpread(event) * scale;
+            lastZoomCenterX = pointerCenterX(event) * scale + offsetX;
+            lastZoomCenterY = pointerCenterY(event) * scale + offsetY;
             return true;
         }
 
@@ -1560,10 +1683,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             return true;
         }
         if (zoomGestureActive && action == MotionEvent.ACTION_MOVE && pointerCount == 3) {
-            float distance = pointerSpread(event);
+            float distance = pointerSpread(event) * scale;
             if (lastZoomDistance > 0) zoomLevel = Math.max(1.0f, Math.min(3.0f, zoomLevel * distance / lastZoomDistance));
-            float centerX = pointerCenterX(event);
-            float centerY = pointerCenterY(event);
+            float centerX = pointerCenterX(event) * scale + offsetX;
+            float centerY = pointerCenterY(event) * scale + offsetY;
             zoomTranslateX += centerX - lastZoomCenterX;
             zoomTranslateY += centerY - lastZoomCenterY;
             lastZoomDistance = distance;
@@ -1607,15 +1730,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     private void showQuickMenuOrderEditor() {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
-        String[] items = {"screen", "magnifier", "zoom_controls", "pinch_zoom", "zoom_mouse", "triggers", "trigger_threshold", "trigger_strength", "rumble_haptics", "audio_haptics", "gamepad", "stats", "touch_sensitivity"};
-        String[] labels = {"Elsötétítés", "Nagyító", "Zoom szint −/+", "3 ujjas zoom és pásztázás", "Egérkövető zoom (WIP – jelenleg nem működik)", "Trigger be/ki", "Trigger küszöb", "Trigger erősség", "Rumble to haptics", "Audio haptics", "Gamepad overlay", "Statisztika", "Touchpad érzékenység"};
-        java.util.List<String> order = new java.util.ArrayList<>(java.util.Arrays.asList(prefs.getString(QUICK_MENU_ORDER_PREF, android.text.TextUtils.join(",", items)).split(",")));
-        for (String item : items) if (!order.contains(item)) order.add(item);
+        java.util.List<String> order = getQuickMenuOrder(prefs);
         final int[] selected = {0};
         String[] currentLabels = new String[order.size()];
         for (int i = 0; i < order.size(); i++) {
-            int index = java.util.Arrays.asList(items).indexOf(order.get(i));
-            currentLabels[i] = index >= 0 ? labels[index] : order.get(i);
+            int index = java.util.Arrays.asList(QUICK_MENU_ITEMS).indexOf(order.get(i));
+            currentLabels[i] = index >= 0 ? QUICK_MENU_LABELS[index] : order.get(i);
         }
         new AlertDialog.Builder(this).setTitle("Menüsorrend — jelölj ki egy sort")
                 .setSingleChoiceItems(currentLabels, 0, (dialog, which) -> selected[0] = which)
@@ -1650,14 +1770,21 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
 
         blackScreenOverlay.setVisibility(View.GONE);
-        keyboardButton.setVisibility(View.VISIBLE);
-        keyboardButton.bringToFront();
+        blackScreenActive = false;
+        updateFloatingKeyboardVisibility();
         quickMenuButton.setVisibility(View.VISIBLE);
         quickMenuButton.bringToFront();
         WindowManager.LayoutParams displayAttributes = getWindow().getAttributes();
         displayAttributes.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
         getWindow().setAttributes(displayAttributes);
-        blackScreenActive = false;
+    }
+
+    private void updateFloatingKeyboardVisibility() {
+        boolean enabled = PreferenceManager.getDefaultSharedPreferences(this)
+                .getBoolean(FLOATING_KEYBOARD_PREF, false);
+        keyboardButton.setVisibility(connected && !blackScreenActive && enabled
+                ? View.VISIBLE : View.GONE);
+        if (keyboardButton.getVisibility() == View.VISIBLE) keyboardButton.bringToFront();
     }
 
     private void setInputGrabState(boolean grab) {
@@ -2368,7 +2495,6 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     short deltaY = (short)(inputCaptureProvider.getRelativeAxisY(event) * touchpadMouseSensitivity * modifier);
 
                     if (deltaX != 0 || deltaY != 0) {
-                        updateZoomForRelativeMouseMovement(deltaX, deltaY);
                         if (prefConfig.absoluteMouseMode) {
                             // NB: view may be null, but we can unconditionally use streamView because we don't need to adjust
                             // relative axis deltas for the position of the streamView within the parent's coordinate system.
@@ -2521,20 +2647,25 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                 // If this is the parent view, we'll offset our coordinates to appear as if they
                 // are relative to the StreamView like our StreamView touch events are.
-                float xOffset, yOffset;
-                if (view != streamView && !prefConfig.touchscreenTrackpad) {
-                    xOffset = -streamView.getX();
-                    yOffset = -streamView.getY();
-                }
-                else {
-                    xOffset = 0.f;
-                    yOffset = 0.f;
+                float xOffset = 0f, yOffset = 0f;
+                float xScale = 1f, yScale = 1f;
+                if (prefConfig.touchscreenTrackpad && view == streamView) {
+                    // Relative touch positions must stay stable as zoom pans the view.
+                    xScale = streamView.getScaleX();
+                    yScale = streamView.getScaleY();
+                    xOffset = streamLeftInParent();
+                    yOffset = streamTopInParent();
+                } else if (!prefConfig.touchscreenTrackpad && view != streamView) {
+                    xScale = 1f / streamView.getScaleX();
+                    yScale = 1f / streamView.getScaleY();
+                    xOffset = -streamLeftInParent() * xScale;
+                    yOffset = -streamTopInParent() * yScale;
                 }
 
                 int actionIndex = event.getActionIndex();
 
-                int eventX = (int)(event.getX(actionIndex) + xOffset);
-                int eventY = (int)(event.getY(actionIndex) + yOffset);
+                int eventX = (int)(event.getX(actionIndex) * xScale + xOffset);
+                int eventY = (int)(event.getY(actionIndex) * yScale + yOffset);
 
                 // Special handling for 3 finger gesture
                 if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN &&
@@ -2599,8 +2730,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     if (actionIndex == 0 && event.getPointerCount() > 1 && !context.isCancelled()) {
                         // The original secondary touch now becomes primary
                         context.touchDownEvent(
-                                (int)(event.getX(1) + xOffset),
-                                (int)(event.getY(1) + yOffset),
+                                (int)(event.getX(1) * xScale + xOffset),
+                                (int)(event.getY(1) * yScale + yOffset),
                                 event.getEventTime(), false);
                     }
                     break;
@@ -2614,8 +2745,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                             if (aTouchContextMap.getActionIndex() < event.getPointerCount())
                             {
                                 aTouchContextMap.touchMoveEvent(
-                                        (int)(event.getHistoricalX(aTouchContextMap.getActionIndex(), i) + xOffset),
-                                        (int)(event.getHistoricalY(aTouchContextMap.getActionIndex(), i) + yOffset),
+                                        (int)(event.getHistoricalX(aTouchContextMap.getActionIndex(), i) * xScale + xOffset),
+                                        (int)(event.getHistoricalY(aTouchContextMap.getActionIndex(), i) * yScale + yOffset),
                                         event.getHistoricalEventTime(i));
                             }
                         }
@@ -2626,8 +2757,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                         if (aTouchContextMap.getActionIndex() < event.getPointerCount())
                         {
                             aTouchContextMap.touchMoveEvent(
-                                    (int)(event.getX(aTouchContextMap.getActionIndex()) + xOffset),
-                                    (int)(event.getY(aTouchContextMap.getActionIndex()) + yOffset),
+                                    (int)(event.getX(aTouchContextMap.getActionIndex()) * xScale + xOffset),
+                                    (int)(event.getY(aTouchContextMap.getActionIndex()) * yScale + yOffset),
                                     event.getEventTime());
                         }
                     }
@@ -2669,8 +2800,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         else {
             // For the containing background view, we must subtract the origin
             // of the StreamView to get video-relative coordinates.
-            eventX = event.getX(0) - streamView.getX();
-            eventY = event.getY(0) - streamView.getY();
+            eventX = (event.getX(0) - streamLeftInParent()) / streamView.getScaleX();
+            eventY = (event.getY(0) - streamTopInParent()) / streamView.getScaleY();
         }
 
         if (event.getPointerCount() == 1 && event.getActionIndex() == 0 &&
@@ -2707,25 +2838,35 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         eventX = Math.min(Math.max(eventX, 0), streamView.getWidth());
         eventY = Math.min(Math.max(eventY, 0), streamView.getHeight());
 
-        if (magnifierEnabled && zoomFollowsMouse) {
-            zoomTranslateX = (streamView.getWidth() * 0.5f - eventX) * (zoomLevel - 1.0f);
-            zoomTranslateY = (streamView.getHeight() * 0.5f - eventY) * (zoomLevel - 1.0f);
-            applyZoomTransform();
-        }
-
         conn.sendMousePosition((short)eventX, (short)eventY, (short)streamView.getWidth(), (short)streamView.getHeight());
     }
 
-    private void updateZoomForRelativeMouseMovement(float deltaX, float deltaY) {
-        if (!magnifierEnabled || !zoomFollowsMouse) return;
-        zoomTranslateX -= deltaX * (zoomLevel - 1.0f);
-        zoomTranslateY -= deltaY * (zoomLevel - 1.0f);
+    private void trackMouseMotion(int x, int y, int width, int height, boolean absolute) {
+        if (isFinishing() || isDestroyed()) return;
+
+        int referenceWidth = width > 0 ? width : streamView.getWidth();
+        int referenceHeight = height > 0 ? height : streamView.getHeight();
+        if (referenceWidth <= 1 || referenceHeight <= 1) return;
+
+        float normalizedX = x / (float) (referenceWidth - 1);
+        float normalizedY = y / (float) (referenceHeight - 1);
+        // Relative input estimates the host cursor from deltas. Absolute reports
+        // reset the estimate and use the same reference dimensions sent to the host.
+        mouseX = Math.max(0, Math.min(1, absolute ? normalizedX : mouseX + normalizedX));
+        mouseY = Math.max(0, Math.min(1, absolute ? normalizedY : mouseY + normalizedY));
+        if (magnifierEnabled && zoomFollowsMouse && !zoomGestureActive) centerZoomOnMouse();
+    }
+
+    private void centerZoomOnMouse() {
+        // Translate the scaled image to center the cursor, bounded by the video edges.
+        zoomTranslateX = (0.5f - mouseX) * streamView.getWidth() * zoomLevel;
+        zoomTranslateY = (0.5f - mouseY) * streamView.getHeight() * zoomLevel;
         applyZoomTransform();
     }
 
     @Override
     public boolean onGenericMotion(View view, MotionEvent event) {
-        return handleZoomTouch(event) || handleMotionEvent(view, event);
+        return handleZoomTouch(view, event) || handleMotionEvent(view, event);
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -2738,7 +2879,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             view.requestUnbufferedDispatch(event);
         }
 
-        return handleZoomTouch(event) || handleMotionEvent(view, event);
+        return handleZoomTouch(view, event) || handleMotionEvent(view, event);
     }
 
     @Override
@@ -2950,7 +3091,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 bitrateHandler.removeCallbacks(bitrateUpdater);
                 bitrateHandler.postDelayed(bitrateUpdater, 1000);
                 updatePipAutoEnter();
-                keyboardButton.setVisibility(View.VISIBLE);
+                updateFloatingKeyboardVisibility();
                 quickMenuButton.setVisibility(View.VISIBLE);
 
                 // Hide the mouse cursor now after a short delay.

@@ -21,12 +21,13 @@ A PC alvó módba küldéséhez SimHubnak futnia kell, a plugin kliens-IP-listá
 
 ## Gyorsmenü
 
-- **Testreszabás**: funkciók megjelenítése vagy elrejtése.
+- **Testreszabás**: funkciók megjelenítése vagy elrejtése. Itt kapcsolható vissza a külső billentyűzetgomb is.
+- **Billentyűzet**: a gyorsmenü fejlécében található. Megnyomásra bezárja a menüt és megnyitja a billentyűzetet.
+- **Streambeállítások**: felbontás, képkocka-időzítés és bitráta. Mentés után a következő csatlakozáskor lépnek életbe.
 - **Menüsorrend módosítása**: kijelölt elemet fel/le mozgatja.
 - **Nagyító**: be/ki kapcsolás; a `+` és `−` állítja a nagyítás mértékét.
 - **3 ujjas zoom és pásztázás**: három ujjal csippentve nagyít/kicsinyít, három ujjal húzva mozgatja a nagyítási ablakot. Két ujjal továbbra is lehet görgetni.
-- **Egérkövető zoom**: WIP, jelenleg nem működik.
-- **Zoom follows mouse**: a nagyított kép a kurzor pozíciójához igazodik.
+- **Egérkövető zoom**: a nagyított kép a kliens egérmozgása alapján pásztáz. A relatív egérmód becsült pozícióval dolgozik. Az S23-on és az EF-61W-n még ellenőrizni kell.
 - **Rumble to haptics** és **Audio-based haptics**: külön kapcsolható.
 - A trigger küszöb 0–255 között, a triggerrezgés erőssége 1–100 között állítható.
 
@@ -34,3 +35,26 @@ A PC alvó módba küldéséhez SimHubnak futnia kell, a plugin kliens-IP-listá
 
 - A triggerrezgés még hardveres ellenőrzést igényel az S23-mal és az EF-61W-vel. A SimHub **Test direct DSX trigger vibration** funkciója segít elkülöníteni a Moonlight kimenetét a kontroller/DSX viselkedésétől.
 - A jelenlegi LED-beállítás stabil meleg színt állít be; játékeseményekhez kötött LED-effektek külön fejlesztési lépést igényelnek.
+
+
+## Kiadás az alkalmazáson belüli frissítéshez
+
+A GitHub kiadásban a címke kövesse az alkalmazás verzióját (például `v0.8`), és az APK neve legyen `app-nonRoot-debug.apk`. Az előző kiadáshoz képest növeld a `versionCode`-ot. Az APK csomagneve a telepített kiadásokhoz igazodva `com.limelight.debug`.
+
+A NonRootDebug buildet a meglévő kiadási kulccsal kell aláírni. Tartsd a kulcsot és a jelszavakat privát helyen, a repón kívül. Feltöltés előtt futtasd az `apksigner verify --print-certs app-nonRoot-debug.apk` ellenőrzést. A kiadási tanúsítvány SHA-256 ujjlenyomata a v0.5 és v0.7 ellenőrzött APK-ja szerint:
+
+```text
+f72fbaaafbbf9939689b3101adabcc36f221f6faf6833b2701a7a4123167820b
+```
+
+A Cloudban az `ANDROID_BUILD_TOOLS` az Android SDK build tools könyvtárára, a `MOONLIGHT_RELEASE_KEYSTORE` pedig a privát keystore fájlra mutasson. Több kulcsot tartalmazó tárolónál add meg a `MOONLIGHT_RELEASE_KEY_ALIAS` értékét is. A jelszó megadható a parancs kérdésére vagy privát Cloud változóként (`MOONLIGHT_RELEASE_STORE_PASSWORD`, `MOONLIGHT_RELEASE_KEY_PASSWORD`).
+
+```sh
+bash scripts/sign-release-apk.sh \
+  app/build/outputs/apk/nonRoot/debug/app-nonRoot-debug.apk \
+  /privat/elozo-kiadas.apk v0.8 /privat/kiadas
+```
+
+A parancs az eredeti tanúsítvánnyal aláírt előző APK-hoz hasonlítja a csomagnevet és a verziókódot. A közzétehető fájlt csak akkor adja ki, ha az új aláírás is egyezik az eredetivel.
+
+A frissítő a nyilvános GitHub-kiadás APK-ját használja és a GitHub által megadott SHA-256 fájlkivonatot is ellenőrzi. Az új kiadást csak a fenti ujjlenyomattal ellenőrzött APK-val tedd közzé.

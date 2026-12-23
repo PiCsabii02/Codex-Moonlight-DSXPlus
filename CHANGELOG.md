@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.8 (unreleased)
+
+- Moved the keyboard button into the stream quick menu header. The old floating position is available in quick menu customization.
+- Added stream resolution, frame pacing, and bitrate to the quick menu. Saved settings apply on the next connection.
+- Route mouse input from the touchpad, gamepad, and physical mouse through the same zoom tracking. Hardware validation is pending.
+
 ## v0.7
 
 - Fixed update signing to match v0.5 and earlier installs.

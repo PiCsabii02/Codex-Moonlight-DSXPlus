@@ -311,4 +311,8 @@
     <string name="analogscroll_none">None (both sticks move the mouse)</string>
     <string name="analogscroll_right">Right analog stick</string>
     <string name="analogscroll_left">Left analog stick</string>
+    <string name="quick_stream_settings_save">Save</string>
+    <string name="quick_stream_settings_title">Stream settings</string>
+    <string name="quick_stream_settings_next_connection">Changes apply the next time you connect to the stream.</string>
+    <string name="quick_stream_settings_bitrate" translatable="false">%1$s: %2$.1f %3$s</string>
 </resources>
