@@ -75,10 +75,24 @@
         android:layout_height="65dp"
         android:cropToPadding="false"
         android:scaleType="fitXY"
+        android:nextFocusForward="@id/updateButton"
         android:layout_alignParentStart="true"
         android:layout_alignParentLeft="true"
         android:layout_below="@id/helpButton"
         android:src="@drawable/ic_add"
         style="?android:attr/borderlessButtonStyle"/>
+
+    <ImageButton
+        android:id="@+id/updateButton"
+        android:layout_width="70dp"
+        android:layout_height="65dp"
+        android:cropToPadding="false"
+        android:scaleType="fitXY"
+        android:layout_alignParentStart="true"
+        android:layout_alignParentLeft="true"
+        android:layout_below="@id/manuallyAddPc"
+        android:src="@drawable/ic_update"
+        android:contentDescription="@string/title_app_updates"
+        style="?android:attr/borderlessButtonStyle" />
 
 </RelativeLayout>

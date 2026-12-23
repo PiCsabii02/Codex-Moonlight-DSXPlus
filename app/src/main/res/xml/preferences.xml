@@ -162,7 +162,7 @@
             android:defaultValue="false" />
         <com.limelight.preferences.UpdateCheckerPreference
             android:key="check_for_updates"
-            android:title="Check for app updates"
+            android:title="@string/title_app_updates"
             android:summary="Checks the public GitHub release feed and opens Android's installer when an update is available." />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/category_input_settings"

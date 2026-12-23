@@ -167,8 +167,10 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
                 HelpLauncher.launchSetupGuide(PcView.this);
             }
         });
-        updateButton.setOnClickListener(v ->
-                new UpdateCheckerPreference(PcView.this, null).startUpdateCheck());
+        if (updateButton != null) {
+            updateButton.setOnClickListener(v ->
+                    new UpdateCheckerPreference(PcView.this, null).startUpdateCheck());
+        }
 
         // Amazon review didn't like the help button because the wiki was not entirely
         // navigable via the Fire TV remote (though the relevant parts were). Let's hide

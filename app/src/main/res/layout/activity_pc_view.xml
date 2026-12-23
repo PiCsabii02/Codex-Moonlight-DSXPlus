@@ -83,7 +83,7 @@
         android:layout_toRightOf="@+id/helpButton"
         android:layout_toEndOf="@+id/helpButton"
         android:src="@drawable/ic_update"
-        android:contentDescription="App frissítése"
+        android:contentDescription="@string/title_app_updates"
         android:preferKeepClear="true"
         style="?android:attr/borderlessButtonStyle" />
 
