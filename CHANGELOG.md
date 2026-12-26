@@ -2,6 +2,7 @@
 
 ## v0.8 (unreleased)
 
+- Added an optional portrait stream view for phones, with a separate on-screen controller layout.
 - Fixed a startup crash in landscape mode caused by the missing update button.
 - Moved the keyboard button into the stream quick menu header. The old floating position is available in quick menu customization.
 - Added stream resolution, frame pacing, and bitrate to the quick menu. Saved settings apply on the next connection.

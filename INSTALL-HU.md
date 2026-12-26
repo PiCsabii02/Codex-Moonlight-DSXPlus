@@ -23,7 +23,7 @@ A PC alvó módba küldéséhez SimHubnak futnia kell, a plugin kliens-IP-listá
 
 - **Testreszabás**: funkciók megjelenítése vagy elrejtése. Itt kapcsolható vissza a külső billentyűzetgomb is.
 - **Billentyűzet**: a gyorsmenü fejlécében található. Megnyomásra bezárja a menüt és megnyitja a billentyűzetet.
-- **Streambeállítások**: felbontás, képkocka-időzítés és bitráta. Mentés után a következő csatlakozáskor lépnek életbe.
+- **Streambeállítások**: álló streamnézet telefonon, felbontás, képkocka-időzítés és bitráta. Mentés után a következő csatlakozáskor lépnek életbe.
 - **Menüsorrend módosítása**: kijelölt elemet fel/le mozgatja.
 - **Nagyító**: be/ki kapcsolás; a `+` és `−` állítja a nagyítás mértékét.
 - **3 ujjas zoom és pásztázás**: három ujjal csippentve nagyít/kicsinyít, három ujjal húzva mozgatja a nagyítási ablakot. Két ujjal továbbra is lehet görgetni.

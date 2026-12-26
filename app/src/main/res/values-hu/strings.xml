@@ -252,6 +252,8 @@
     <string name="analogscroll_left">Bal analóg kar</string>
     <string name="summary_checkbox_gamepad_motion_fallback">A készüléked beépített mozgásérzékelőinek használata, ha a szenzorokat nem támogatja a csatlakoztatott gamepad vagy az Android-verziód.\nMegjegyzés: Ha ezt bekapcsolod, előfordulhat, hogy a kontrollered PlayStation-kontrollerként jelenik meg a gazdagépen.</string>
     <string name="title_app_updates">Alkalmazásfrissítések keresése</string>
+    <string name="title_portrait_stream">Álló streamnézet</string>
+    <string name="summary_portrait_stream">Használd álló helyzetben a telefont stream közben. A szélesvásznú kép megtartja az oldalarányát. A következő csatlakozáskor lép életbe.</string>
     <string name="quick_stream_settings_save">Mentés</string>
     <string name="quick_stream_settings_title">Streambeállítások</string>
     <string name="quick_stream_settings_next_connection">A módosítások a következő streamcsatlakozáskor lépnek életbe.</string>

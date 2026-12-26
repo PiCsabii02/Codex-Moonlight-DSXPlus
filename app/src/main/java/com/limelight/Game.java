@@ -297,7 +297,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         tombstonePrefs = Game.this.getSharedPreferences("DecoderTombstone", 0);
         initializeDualSenseOutput();
 
-        // Enter landscape unless we're on a square screen
+        // Choose the stream orientation before the video surface is created.
         setPreferredOrientationForCurrentDisplay();
 
         if (prefConfig.stretchVideo || shouldIgnoreInsetsForResolution(prefConfig.width, prefConfig.height)) {
@@ -640,6 +640,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private void setPreferredOrientationForCurrentDisplay() {
         Display display = getWindowManager().getDefaultDisplay();
 
+        if (usePortraitStream()) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT);
+            return;
+        }
+
         // For semi-square displays, we use more complex logic to determine which orientation to use (if any)
         if (PreferenceConfiguration.isSquarishScreen(display)) {
             int desiredOrientation = Configuration.ORIENTATION_UNDEFINED;
@@ -674,6 +679,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             // For regular displays, we always request landscape
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE);
         }
+    }
+
+    private boolean usePortraitStream() {
+        return prefConfig.portraitStream && PreferenceConfiguration.supportsPortraitStream(this);
     }
 
     @Override
@@ -1055,7 +1064,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
         }
 
-        if (prefConfig.stretchVideo || aspectRatioMatch) {
+        // Keep a landscape source proportional inside the portrait window.
+        boolean fitLandscapeInPortrait = usePortraitStream() && prefConfig.width > prefConfig.height;
+        if (!fitLandscapeInPortrait && (prefConfig.stretchVideo || aspectRatioMatch)) {
             // Set the surface to the size of the video
             streamView.getHolder().setFixedSize(prefConfig.width, prefConfig.height);
         }

@@ -277,6 +277,11 @@ public class StreamSettings extends Activity {
             addPreferencesFromResource(R.xml.preferences);
             PreferenceScreen screen = getPreferenceScreen();
 
+            if (!PreferenceConfiguration.supportsPortraitStream(getActivity())) {
+                PreferenceCategory category = (PreferenceCategory) findPreference("category_basic_settings");
+                category.removePreference(findPreference(PreferenceConfiguration.PORTRAIT_STREAM_PREF_STRING));
+            }
+
             // hide on-screen controls category on non touch screen devices
             if (!getActivity().getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
                 PreferenceCategory category =

@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.view.View;
 import android.widget.ArrayAdapter;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -39,6 +40,13 @@ public final class QuickStreamSettings {
         TextView hint = new TextView(context);
         hint.setText(R.string.quick_stream_settings_next_connection);
         content.addView(hint);
+
+        CheckBox portraitStream = new CheckBox(context);
+        portraitStream.setText(R.string.title_portrait_stream);
+        portraitStream.setChecked(prefs.getBoolean(PreferenceConfiguration.PORTRAIT_STREAM_PREF_STRING, false));
+        if (PreferenceConfiguration.supportsPortraitStream(context)) {
+            content.addView(portraitStream);
+        }
 
         String currentResolution = prefs.getString(PreferenceConfiguration.RESOLUTION_PREF_STRING,
                 PreferenceConfiguration.DEFAULT_RESOLUTION);
@@ -92,6 +100,7 @@ public final class QuickStreamSettings {
                 .setPositiveButton(R.string.quick_stream_settings_save, (d, which) -> {
                     String selectedResolution = resolutions.get(resolution.getSelectedItemPosition());
                     SharedPreferences.Editor editor = prefs.edit()
+                            .putBoolean(PreferenceConfiguration.PORTRAIT_STREAM_PREF_STRING, portraitStream.isChecked())
                             .putString(PreferenceConfiguration.RESOLUTION_PREF_STRING, selectedResolution)
                             .putString(PreferenceConfiguration.FRAME_PACING_PREF_STRING,
                                     pacingValues.get(pacing.getSelectedItemPosition()));

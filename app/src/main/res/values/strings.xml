@@ -312,6 +312,8 @@
     <string name="analogscroll_right">Right analog stick</string>
     <string name="analogscroll_left">Left analog stick</string>
     <string name="title_app_updates">Check for app updates</string>
+    <string name="title_portrait_stream">Portrait stream view</string>
+    <string name="summary_portrait_stream">Hold your phone upright during a stream. Widescreen video keeps its aspect ratio. Applies on the next connection.</string>
     <string name="quick_stream_settings_save">Save</string>
     <string name="quick_stream_settings_title">Stream settings</string>
     <string name="quick_stream_settings_next_connection">Changes apply the next time you connect to the stream.</string>
