@@ -54,10 +54,13 @@ public class NvConnection {
     private boolean ownsNativeConnection;
     private final boolean isMonkey;
     private final Context appContext;
+    private final boolean resumeOnly;
+    private volatile boolean resumeTargetMissing;
 
-    public NvConnection(Context appContext, ComputerDetails.AddressTuple host, int httpsPort, String uniqueId, StreamConfiguration config, LimelightCryptoProvider cryptoProvider, X509Certificate serverCert)
+    public NvConnection(Context appContext, ComputerDetails.AddressTuple host, int httpsPort, String uniqueId, StreamConfiguration config, LimelightCryptoProvider cryptoProvider, X509Certificate serverCert, boolean resumeOnly)
     {
         this.appContext = appContext;
+        this.resumeOnly = resumeOnly;
         this.cryptoProvider = cryptoProvider;
         this.uniqueId = uniqueId;
 
@@ -90,6 +93,10 @@ public class NvConnection {
     
     private static int generateRiKeyId() {
         return new SecureRandom().nextInt();
+    }
+
+    public boolean isResumeTargetMissing() {
+        return resumeTargetMissing;
     }
 
     public boolean isStopRequested() {
@@ -333,10 +340,17 @@ public class NvConnection {
             }
         }
         
+        int currentGameId = h.getCurrentGame(serverInfo);
+        // A quick menu reconnect is only allowed to resume the app it was streaming.
+        if (resumeOnly && (currentGameId == 0 || currentGameId != app.getAppId())) {
+            resumeTargetMissing = true;
+            return false;
+        }
+
         // If there's a game running, resume it
-        if (h.getCurrentGame(serverInfo) != 0) {
+        if (currentGameId != 0) {
             try {
-                if (h.getCurrentGame(serverInfo) == app.getAppId()) {
+                if (currentGameId == app.getAppId()) {
                     if (!h.launchApp(context, "resume", app.getAppId(), context.negotiatedHdr)) {
                         context.connListener.displayMessage("Failed to resume existing session");
                         return false;

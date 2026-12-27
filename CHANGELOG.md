@@ -2,6 +2,7 @@
 
 ## v0.8 (unreleased)
 
+- Added Save and reconnect to the quick stream settings. It resumes only the current host app.
 - Added optional Snapdragon fast decoding with standard decoder fallback, inspired by the sjpalicki fork.
 - Added a quick menu monitor picker using Sunshine shortcuts, inspired by Moonbeam.
 - Fix cancelling a stream during connection setup so it cannot leave the native connection locked or capture input later. Based on the PLN Moonlight fork.

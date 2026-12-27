@@ -198,6 +198,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private NvConnection conn;
     private SpinnerDialog spinner;
     private boolean displayedFailureDialog = false;
+    private static final String STATE_RESUME_ONLY = "resume_only";
+    private boolean reconnectRequested;
+    private boolean resumeOnly;
     private boolean connecting = false;
     private boolean connected = false;
     private boolean autoEnterPip = false;
@@ -263,6 +266,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        resumeOnly = savedInstanceState != null && savedInstanceState.getBoolean(STATE_RESUME_ONLY);
 
         UiHelper.setLocale(this);
 
@@ -586,7 +590,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         conn = new NvConnection(getApplicationContext(),
                 new ComputerDetails.AddressTuple(host, port),
                 httpsPort, uniqueId, config,
-                PlatformBinding.getCryptoProvider(this), serverCert);
+                PlatformBinding.getCryptoProvider(this), serverCert, resumeOnly);
         conn.setMouseMotionListener((x, y, width, height, absolute) ->
                 runOnUiThread(() -> trackMouseMotion(x, y, width, height, absolute)));
         controllerHandler = new ControllerHandler(this, conn, this, prefConfig);
@@ -1190,6 +1194,23 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putBoolean(STATE_RESUME_ONLY, reconnectRequested || resumeOnly);
+    }
+
+    private void reconnectToCurrentSession() {
+        if (!connected || reconnectRequested || isFinishing() || isDestroyed()) return;
+
+        reconnectRequested = true;
+        setInputGrabState(false);
+        stopConnection();
+        // Recreate the decoder, audio renderer and input using the saved preferences.
+        // NvConnection serializes the new connection with the old one's teardown.
+        recreate();
+    }
+
+    @Override
     protected void onPause() {
         if (isFinishing()) {
             // Stop any further input device notifications before we lose focus (and pointer capture)
@@ -1274,7 +1295,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
         }
 
-        finish();
+        if (!reconnectRequested) {
+            finish();
+        }
     }
 
     @Override
@@ -1448,7 +1471,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 button.setText("Streambeállítások");
                 button.setOnClickListener(v -> {
                     quickMenuDialog.dismiss();
-                    new QuickStreamSettings(this, prefs).show(this::showQuickMenu);
+                    new QuickStreamSettings(this, prefs).show(this::showQuickMenu, this::reconnectToCurrentSession);
                 });
                 content.addView(button);
                 break;
@@ -3006,7 +3029,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
-        final int portTestResult = MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, portFlags);
+        final int portTestResult = portFlags == 0 ? MoonBridge.ML_TEST_RESULT_INCONCLUSIVE :
+                MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, portFlags);
 
         runOnUiThread(new Runnable() {
             @Override
@@ -3027,7 +3051,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                         Toast.makeText(Game.this, getResources().getText(R.string.video_decoder_init_failed), Toast.LENGTH_LONG).show();
                     }
 
-                    String dialogText = getResources().getString(R.string.conn_error_msg) + " " + stage +" (error "+errorCode+")";
+                    String dialogText = conn.isResumeTargetMissing()
+                            ? getString(R.string.quick_stream_reconnect_session_gone)
+                            : getResources().getString(R.string.conn_error_msg) + " " + stage + " (error " + errorCode + ")";
 
                     if (portFlags != 0) {
                         dialogText += "\n\n" + getResources().getString(R.string.check_ports_msg) + "\n" +

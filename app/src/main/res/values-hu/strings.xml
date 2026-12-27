@@ -262,4 +262,6 @@
     <string name="title_fast_decode">Kísérleti Snapdragon gyorsdekódolás</string>
     <string name="summary_fast_decode">A következő csatlakozáskor kipróbálja a Qualcomm kis késleltetésű dekóderbeállításait. Növelheti a fogyasztást.</string>
     <string name="perf_overlay_fast_decode">%1$s (gyorsdekódolás)</string>
+    <string name="quick_stream_save_and_reconnect">Mentés és újracsatlakozás</string>
+    <string name="quick_stream_reconnect_session_gone">A streamelt alkalmazás már nem fut a PC-n. Az alkalmazáslistából indíthatod újra.</string>
 </resources>

@@ -31,7 +31,7 @@ public final class QuickStreamSettings {
         this.prefs = prefs;
     }
 
-    public void show(Runnable returnToQuickMenu) {
+    public void show(Runnable returnToQuickMenu, Runnable reconnect) {
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
         int padding = Math.round(16 * context.getResources().getDisplayMetrics().density);
@@ -94,25 +94,37 @@ public final class QuickStreamSettings {
 
         ScrollView scroll = new ScrollView(context);
         scroll.addView(content);
+        Runnable saveSettings = () -> {
+            String selectedResolution = resolutions.get(resolution.getSelectedItemPosition());
+            SharedPreferences.Editor editor = prefs.edit()
+                    .putBoolean(PreferenceConfiguration.PORTRAIT_STREAM_PREF_STRING, portraitStream.isChecked())
+                    .putString(PreferenceConfiguration.RESOLUTION_PREF_STRING, selectedResolution)
+                    .putString(PreferenceConfiguration.FRAME_PACING_PREF_STRING,
+                            pacingValues.get(pacing.getSelectedItemPosition()));
+            if (bitrateEdited[0]) {
+                editor.putInt(PreferenceConfiguration.BITRATE_PREF_STRING,
+                        bitrateForProgress(bitrate.getProgress()));
+            }
+            editor.apply();
+        };
+        boolean[] reconnectSelected = {false};
         AlertDialog dialog = new AlertDialog.Builder(context)
                 .setTitle(R.string.quick_stream_settings_title)
                 .setView(scroll)
-                .setPositiveButton(R.string.quick_stream_settings_save, (d, which) -> {
-                    String selectedResolution = resolutions.get(resolution.getSelectedItemPosition());
-                    SharedPreferences.Editor editor = prefs.edit()
-                            .putBoolean(PreferenceConfiguration.PORTRAIT_STREAM_PREF_STRING, portraitStream.isChecked())
-                            .putString(PreferenceConfiguration.RESOLUTION_PREF_STRING, selectedResolution)
-                            .putString(PreferenceConfiguration.FRAME_PACING_PREF_STRING,
-                                    pacingValues.get(pacing.getSelectedItemPosition()));
-                    if (bitrateEdited[0]) {
-                        editor.putInt(PreferenceConfiguration.BITRATE_PREF_STRING,
-                                bitrateForProgress(bitrate.getProgress()));
-                    }
-                    editor.apply();
+                .setPositiveButton(R.string.quick_stream_settings_save, (d, which) -> saveSettings.run())
+                .setNeutralButton(R.string.quick_stream_save_and_reconnect, (d, which) -> {
+                    reconnectSelected[0] = true;
+                    saveSettings.run();
+                    reconnect.run();
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .create();
-        dialog.setOnDismissListener(d -> returnToQuickMenu.run());
+        dialog.setOnDismissListener(d -> {
+            // The reconnect action recreates Game; do not reopen the menu over it.
+            if (!reconnectSelected[0]) {
+                returnToQuickMenu.run();
+            }
+        });
         dialog.show();
     }
 

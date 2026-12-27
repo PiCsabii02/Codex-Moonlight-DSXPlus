@@ -323,4 +323,6 @@
     <string name="title_fast_decode">Experimental Snapdragon fast decoding</string>
     <string name="summary_fast_decode">Try Qualcomm low-latency decoder options on the next connection. May increase power use.</string>
     <string name="perf_overlay_fast_decode">%1$s (fast decoding)</string>
+    <string name="quick_stream_save_and_reconnect">Save and reconnect</string>
+    <string name="quick_stream_reconnect_session_gone">The streamed app is no longer running on the PC. Start it again from the app list.</string>
 </resources>
