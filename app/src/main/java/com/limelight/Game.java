@@ -136,13 +136,15 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private boolean rightTriggerHeld;
     private AlertDialog quickMenuDialog;
     private static final String FLOATING_KEYBOARD_PREF = "quick_menu_floating_keyboard";
+    private static final String MONITOR_SWITCH_ITEM = "monitor_switch";
+    private static final int SUNSHINE_MONITOR_COUNT = 12;
     private static final String[] QUICK_MENU_ITEMS = {
-            "screen", "stream_settings", "magnifier", "zoom_controls", "pinch_zoom", "zoom_mouse",
+            "screen", "stream_settings", MONITOR_SWITCH_ITEM, "magnifier", "zoom_controls", "pinch_zoom", "zoom_mouse",
             "triggers", "trigger_threshold", "trigger_strength", "rumble_haptics", "audio_haptics",
             "haptic_quality", "gamepad", "stats", "touch_sensitivity"
     };
     private static final String[] QUICK_MENU_LABELS = {
-            "Elsötétítés", "Streambeállítások", "Nagyító", "Zoom szint −/+",
+            "Elsötétítés", "Streambeállítások", null, "Nagyító", "Zoom szint −/+",
             "3 ujjas zoom és pásztázás", "Egérkövető zoom", "Trigger rezgés be/ki",
             "Trigger küszöb", "Trigger erősség", "Rumble to haptics", "Audio-alapú haptics",
             "Haptika puffer / késés", "Gamepad overlay", "Statisztika és bitráta",
@@ -1296,10 +1298,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         java.util.Set<String> visible = getVisibleQuickMenuItems(prefs);
         java.util.List<String> order = getQuickMenuOrder(prefs);
-        String previousOrder = prefs.getString(QUICK_MENU_ORDER_PREF, "");
+        java.util.List<String> previousOrder = java.util.Arrays.asList(
+                prefs.getString(QUICK_MENU_ORDER_PREF, "").split(","));
         if (prefs.contains(QUICK_MENU_VISIBLE_PREF) &&
-                !java.util.Arrays.asList(previousOrder.split(",")).contains("stream_settings")) {
-            visible.add("stream_settings");
+                (!previousOrder.contains("stream_settings") || !previousOrder.contains(MONITOR_SWITCH_ITEM))) {
+            if (!previousOrder.contains("stream_settings")) visible.add("stream_settings");
+            if (!previousOrder.contains(MONITOR_SWITCH_ITEM)) visible.add(MONITOR_SWITCH_ITEM);
             prefs.edit()
                     .putString(QUICK_MENU_VISIBLE_PREF, android.text.TextUtils.join(",", visible))
                     .putString(QUICK_MENU_ORDER_PREF, android.text.TextUtils.join(",", order))
@@ -1366,6 +1370,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         if (!order.contains("stream_settings")) {
             order.add(Math.min(1, order.size()), "stream_settings");
         }
+        if (!order.contains(MONITOR_SWITCH_ITEM)) {
+            order.add(order.indexOf("stream_settings") + 1, MONITOR_SWITCH_ITEM);
+        }
         for (String item : QUICK_MENU_ITEMS) {
             if (!order.contains(item)) order.add(item);
         }
@@ -1379,8 +1386,63 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         return visible;
     }
 
+    private void showMonitorPicker() {
+        String[] monitors = new String[SUNSHINE_MONITOR_COUNT];
+        for (int i = 0; i < monitors.length; i++) {
+            monitors[i] = getString(R.string.quick_menu_monitor_number, i + 1);
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.quick_menu_monitor_switch)
+                .setItems(monitors, (dialog, index) -> requestMonitorSwitch(index))
+                .setNegativeButton(android.R.string.cancel, (dialog, which) -> showQuickMenu())
+                .setOnCancelListener(dialog -> showQuickMenu())
+                .show();
+    }
+
+    private void requestMonitorSwitch(int index) {
+        if (!connected || conn.isStopRequested()) return;
+
+        int[] keys = {KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_ALT_LEFT,
+                KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_F1 + index};
+        byte[] modifiers = {KeyboardPacket.MODIFIER_CTRL, KeyboardPacket.MODIFIER_ALT,
+                KeyboardPacket.MODIFIER_SHIFT, 0};
+
+        // Send explicit down and up events in order. Sunshine recognizes the
+        // monitor shortcut using its own tracked modifier state.
+        short[] translated = new short[keys.length];
+        for (int i = 0; i < keys.length; i++) {
+            translated[i] = keyboardTranslator.translate(keys[i], -1);
+            if (translated[i] == 0) return;
+        }
+        byte held = 0;
+        for (int i = 0; i < translated.length; i++) {
+            conn.sendKeyboardInput(translated[i], KeyboardPacket.KEY_DOWN, held, (byte) 0);
+            held |= modifiers[i];
+        }
+        for (int i = translated.length - 1; i >= 0; i--) {
+            held &= ~modifiers[i];
+            conn.sendKeyboardInput(translated[i], KeyboardPacket.KEY_UP, held, (byte) 0);
+        }
+    }
+
+    private String quickMenuLabel(int index) {
+        return MONITOR_SWITCH_ITEM.equals(QUICK_MENU_ITEMS[index])
+                ? getString(R.string.quick_menu_monitor_switch) : QUICK_MENU_LABELS[index];
+    }
+
     private void addQuickMenuItem(LinearLayout content, String item, SharedPreferences prefs) {
         switch (item) {
+            case MONITOR_SWITCH_ITEM: {
+                Button button = new Button(this);
+                button.setText(R.string.quick_menu_monitor_switch);
+                button.setOnClickListener(v -> {
+                    quickMenuDialog.dismiss();
+                    showMonitorPicker();
+                });
+                content.addView(button);
+                break;
+            }
             case "stream_settings": {
                 Button button = new Button(this);
                 button.setText("Streambeállítások");
@@ -1601,7 +1663,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         for (int i = 0; i < QUICK_MENU_ITEMS.length; i++) {
             String key = QUICK_MENU_ITEMS[i];
             CheckBox check = new CheckBox(this);
-            check.setText(QUICK_MENU_LABELS[i]);
+            check.setText(quickMenuLabel(i));
             check.setChecked(visible.contains(key));
             check.setOnCheckedChangeListener((button, checked) -> { if (checked) visible.add(key); else visible.remove(key); });
             list.addView(check);
@@ -1746,7 +1808,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         String[] currentLabels = new String[order.size()];
         for (int i = 0; i < order.size(); i++) {
             int index = java.util.Arrays.asList(QUICK_MENU_ITEMS).indexOf(order.get(i));
-            currentLabels[i] = index >= 0 ? QUICK_MENU_LABELS[index] : order.get(i);
+            currentLabels[i] = index >= 0 ? quickMenuLabel(index) : order.get(i);
         }
         new AlertDialog.Builder(this).setTitle("Menüsorrend — jelölj ki egy sort")
                 .setSingleChoiceItems(currentLabels, 0, (dialog, which) -> selected[0] = which)

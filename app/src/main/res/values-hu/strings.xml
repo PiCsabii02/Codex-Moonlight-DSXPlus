@@ -257,4 +257,6 @@
     <string name="quick_stream_settings_save">Mentés</string>
     <string name="quick_stream_settings_title">Streambeállítások</string>
     <string name="quick_stream_settings_next_connection">A módosítások a következő streamcsatlakozáskor lépnek életbe.</string>
+    <string name="quick_menu_monitor_switch">Monitorváltás (Sunshine)</string>
+    <string name="quick_menu_monitor_number">%1$d. monitor</string>
 </resources>

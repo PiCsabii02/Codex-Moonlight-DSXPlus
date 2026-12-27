@@ -318,4 +318,6 @@
     <string name="quick_stream_settings_title">Stream settings</string>
     <string name="quick_stream_settings_next_connection">Changes apply the next time you connect to the stream.</string>
     <string name="quick_stream_settings_bitrate" translatable="false">%1$s: %2$.1f %3$s</string>
+    <string name="quick_menu_monitor_switch">Switch Sunshine monitor</string>
+    <string name="quick_menu_monitor_number">Monitor %1$d</string>
 </resources>
