@@ -72,6 +72,7 @@ public class PreferenceConfiguration {
     private static final String RUMBLE_TO_HAPTICS_PREF_STRING = "checkbox_dualsense_rumble_to_haptics";
     private static final String REDUCE_REFRESH_RATE_PREF_STRING = "checkbox_reduce_refresh_rate";
     private static final String FULL_RANGE_PREF_STRING = "checkbox_full_range";
+    static final String FAST_DECODE_PREF_STRING = "checkbox_fast_decode";
     private static final String GAMEPAD_TOUCHPAD_AS_MOUSE_PREF_STRING = "checkbox_gamepad_touchpad_as_mouse";
     private static final String GAMEPAD_MOTION_SENSORS_PREF_STRING = "checkbox_gamepad_motion_sensors";
     private static final String GAMEPAD_MOTION_FALLBACK_PREF_STRING = "checkbox_gamepad_motion_fallback";
@@ -171,6 +172,7 @@ public class PreferenceConfiguration {
     public boolean rumbleToHapticsEnabled;
     public boolean reduceRefreshRate;
     public boolean fullRange;
+    public boolean fastDecode;
     public boolean gamepadMotionSensors;
     public boolean gamepadTouchpadAsMouse;
     public boolean gamepadMotionSensorsFallbackToDevice;
@@ -459,6 +461,7 @@ public class PreferenceConfiguration {
                 .remove(ENABLE_HDR_PREF_STRING)
                 .remove(UNLOCK_FPS_STRING)
                 .remove(FULL_RANGE_PREF_STRING)
+                .remove(FAST_DECODE_PREF_STRING)
                 .apply();
     }
 
@@ -634,6 +637,7 @@ public class PreferenceConfiguration {
         config.rumbleToHapticsEnabled = prefs.getBoolean(RUMBLE_TO_HAPTICS_PREF_STRING, DEFAULT_RUMBLE_TO_HAPTICS);
         config.reduceRefreshRate = prefs.getBoolean(REDUCE_REFRESH_RATE_PREF_STRING, DEFAULT_REDUCE_REFRESH_RATE);
         config.fullRange = prefs.getBoolean(FULL_RANGE_PREF_STRING, DEFAULT_FULL_RANGE);
+        config.fastDecode = prefs.getBoolean(FAST_DECODE_PREF_STRING, false);
         config.gamepadTouchpadAsMouse = prefs.getBoolean(GAMEPAD_TOUCHPAD_AS_MOUSE_PREF_STRING, DEFAULT_GAMEPAD_TOUCHPAD_AS_MOUSE);
         config.gamepadMotionSensors = prefs.getBoolean(GAMEPAD_MOTION_SENSORS_PREF_STRING, DEFAULT_GAMEPAD_MOTION_SENSORS);
         config.gamepadMotionSensorsFallbackToDevice = prefs.getBoolean(GAMEPAD_MOTION_FALLBACK_PREF_STRING, DEFAULT_GAMEPAD_MOTION_FALLBACK);

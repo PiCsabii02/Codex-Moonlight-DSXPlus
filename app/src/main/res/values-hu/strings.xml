@@ -259,4 +259,7 @@
     <string name="quick_stream_settings_next_connection">A módosítások a következő streamcsatlakozáskor lépnek életbe.</string>
     <string name="quick_menu_monitor_switch">Monitorváltás (Sunshine)</string>
     <string name="quick_menu_monitor_number">%1$d. monitor</string>
+    <string name="title_fast_decode">Kísérleti Snapdragon gyorsdekódolás</string>
+    <string name="summary_fast_decode">A következő csatlakozáskor kipróbálja a Qualcomm kis késleltetésű dekóderbeállításait. Növelheti a fogyasztást.</string>
+    <string name="perf_overlay_fast_decode">%1$s (gyorsdekódolás)</string>
 </resources>

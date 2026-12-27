@@ -3,6 +3,7 @@ package com.limelight.binding.video;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
+import java.io.IOException;
 import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
@@ -448,33 +449,67 @@ public class MediaCodecHelper {
         return false;
     }
 
-    private static boolean decoderSupportsKnownVendorLowLatencyOption(String decoderName) {
-        // It's only possible to probe vendor parameters on Android 12 and above.
+    private static List<String> getSupportedVendorParameters(String decoderName) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             MediaCodec testCodec = null;
             try {
-                // Unfortunately we have to create an actual codec instance to get supported options.
                 testCodec = MediaCodec.createByCodecName(decoderName);
-
-                // See if any of the vendor parameters match ones we know about
-                for (String supportedOption : testCodec.getSupportedVendorParameters()) {
-                    for (String knownLowLatencyOption : knownVendorLowLatencyOptions) {
-                        if (supportedOption.equalsIgnoreCase(knownLowLatencyOption)) {
-                            LimeLog.info(decoderName + " supports known low latency option: " + supportedOption);
-                            return true;
-                        }
-                    }
-                }
-            } catch (Exception e) {
-                // Tolerate buggy codecs
-                e.printStackTrace();
+                return testCodec.getSupportedVendorParameters();
+            } catch (IOException | RuntimeException e) {
+                LimeLog.warning("Could not query decoder parameters: " + e.getMessage());
             } finally {
-                if (testCodec != null) {
-                    testCodec.release();
+                if (testCodec != null) testCodec.release();
+            }
+        }
+        return Collections.emptyList();
+    }
+
+    private static boolean decoderSupportsKnownVendorLowLatencyOption(String decoderName) {
+        for (String supported : getSupportedVendorParameters(decoderName)) {
+            for (String known : knownVendorLowLatencyOptions) {
+                if (known.equalsIgnoreCase(supported)) {
+                    LimeLog.info(decoderName + " supports known low latency option: " + supported);
+                    return true;
                 }
             }
         }
         return false;
+    }
+
+    private static final Pattern FAST_DECODE_SOC = Pattern.compile("(?:SM|SG|CQ|QCS|QCM)([0-9]{4}).*");
+    private static final String[] FAST_DECODE_OPTIONS = {
+            "vendor.qti-ext-dec-picture-order.enable",
+            "vendor.qti-ext-dec-low-latency.enable",
+            "vendor.qti-ext-output-sw-fence-enable.value",
+            "vendor.qti-ext-output-fence.enable",
+            "vendor.qti-ext-output-fence.fence_type"
+    };
+
+    public static boolean canOfferFastDecode() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false;
+        Matcher model = FAST_DECODE_SOC.matcher(Build.SOC_MODEL.trim().toUpperCase(Locale.ROOT));
+        if (!model.matches()) return false;
+        int number = Integer.parseInt(model.group(1));
+        return number >= 8550 || number == 8275; // Snapdragon 8 Gen 2 and its handheld variant
+    }
+
+    static boolean applyFastDecodeOptions(MediaFormat format, MediaCodecInfo decoder) {
+        String name = decoder.getName();
+        if (!canOfferFastDecode() || !isDecoderInList(qualcommDecoderPrefixes, name)) return false;
+
+        List<String> supported = getSupportedVendorParameters(name);
+        boolean matched = false;
+        for (String option : FAST_DECODE_OPTIONS) {
+            if (supported.contains(option)) {
+                format.setInteger(option, 1);
+                matched = true;
+            }
+        }
+        if (matched) {
+            format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
+            format.setInteger(MediaFormat.KEY_OPERATING_RATE, Short.MAX_VALUE);
+        }
+        return matched;
     }
 
     private static boolean decoderSupportsMaxOperatingRate(String decoderName) {

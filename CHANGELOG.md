@@ -1,9 +1,10 @@
 # Changelog
 
 ## v0.8 (unreleased)
+
+- Added optional Snapdragon fast decoding with standard decoder fallback, inspired by the sjpalicki fork.
 - Added a quick menu monitor picker using Sunshine shortcuts, inspired by Moonbeam.
 - Fix cancelling a stream during connection setup so it cannot leave the native connection locked or capture input later. Based on the PLN Moonlight fork.
-
 - Added an optional portrait stream view for phones, with a separate on-screen controller layout.
 - Fixed a startup crash in landscape mode caused by the missing update button.
 - Moved the keyboard button into the stream quick menu header. The old floating position is available in quick menu customization.

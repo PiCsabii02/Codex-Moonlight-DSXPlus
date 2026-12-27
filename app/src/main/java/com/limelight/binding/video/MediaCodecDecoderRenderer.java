@@ -92,6 +92,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private static final int CR_FLAG_ALL = CR_FLAG_INPUT_THREAD | CR_FLAG_RENDER_THREAD | CR_FLAG_CHOREOGRAPHER;
     private int codecRecoveryThreadQuiescedFlags = 0;
     private int codecRecoveryAttempts = 0;
+    private volatile boolean fastDecodeActive;
+    private volatile boolean fastDecodeFailed;
 
     private MediaFormat inputFormat;
     private MediaFormat outputFormat;
@@ -637,7 +639,18 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         adaptivePlayback = MediaCodecHelper.decoderSupportsAdaptivePlayback(selectedDecoderInfo, mimeType);
         fusedIdrFrame = MediaCodecHelper.decoderSupportsFusedIdrFrame(selectedDecoderInfo, mimeType);
 
-        for (int tryNumber = 0;; tryNumber++) {
+        fastDecodeActive = false;
+        if (prefs.fastDecode && !fastDecodeFailed && consecutiveCrashCount == 0 && codecRecoveryAttempts == 0) {
+            MediaFormat fastFormat = createBaseMediaFormat(mimeType);
+            if (MediaCodecHelper.applyFastDecodeOptions(fastFormat, selectedDecoderInfo)) {
+                fastDecodeActive = tryConfigureDecoder(selectedDecoderInfo, fastFormat, false);
+                fastDecodeFailed = !fastDecodeActive;
+                LimeLog.info(fastDecodeActive ? "Snapdragon fast decode active" :
+                        "Fast decoder configuration rejected; trying the standard decoder");
+            }
+        }
+
+        for (int tryNumber = 0; !fastDecodeActive; tryNumber++) {
             LimeLog.info("Decoder configuration try: "+tryNumber);
 
             MediaFormat mediaFormat = createBaseMediaFormat(mimeType);
@@ -754,7 +767,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
                 // For "non-recoverable" exceptions on L+, we can call reset() to recover
                 // without having to recreate the entire decoder again.
-                if (codecRecoveryType.get() == CR_RECOVERY_TYPE_RESET) {
+                if (codecRecoveryType.get() == CR_RECOVERY_TYPE_RESET && !(fastDecodeActive && fastDecodeFailed)) {
                     LimeLog.warning("Trying to reset decoder after CodecException");
                     try {
                         videoDecoder.reset();
@@ -834,6 +847,15 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private boolean handleDecoderException(IllegalStateException e) {
         // Eat decoder exceptions if we're in the process of stopping
         if (stopping) {
+            return false;
+        }
+
+        if (fastDecodeActive && codecRecoveryAttempts < CR_MAX_TRIES &&
+                (!(e instanceof CodecException) || !((CodecException) e).isTransient())) {
+            // Recreation uses the standard format for the rest of this stream.
+            fastDecodeFailed = true;
+            codecRecoveryType.set(CR_RECOVERY_TYPE_RESET);
+            LimeLog.warning("Fast decoder failed; recreating with the standard format");
             return false;
         }
 
@@ -1389,6 +1411,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                     decoder = "(unknown)";
                 }
 
+                if (fastDecodeActive) {
+                    decoder = context.getString(R.string.perf_overlay_fast_decode, decoder);
+                }
+
                 float decodeTimeMs = (float)lastTwo.decoderTimeMs / lastTwo.totalFramesReceived;
                 long rttInfo = MoonBridge.getEstimatedRttInfo();
                 StringBuilder sb = new StringBuilder();
@@ -1889,6 +1915,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 str += DELIMITER;*/
             }
             str += "Consecutive crashes: "+renderer.consecutiveCrashCount+DELIMITER;
+            str += "Fast decode: " + renderer.fastDecodeActive + DELIMITER;
             str += "RFI active: "+renderer.refFrameInvalidationActive+DELIMITER;
             str += "Using modern SPS patching: "+(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)+DELIMITER;
             str += "Fused IDR frames: "+renderer.fusedIdrFrame+DELIMITER;

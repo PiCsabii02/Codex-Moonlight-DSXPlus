@@ -32,6 +32,10 @@ A PC alvó módba küldéséhez SimHubnak futnia kell, a plugin kliens-IP-listá
 - **Rumble to haptics** és **Audio-based haptics**: külön kapcsolható.
 - A trigger küszöb 0–255 között, a triggerrezgés erőssége 1–100 között állítható.
 
+## Kísérleti Snapdragon gyorsdekódolás
+
+Kompatibilis telefonon a **Beállítások → Haladó beállítások → Kísérleti Snapdragon gyorsdekódolás** a következő streamnél próbálható ki. A funkció alapból ki van kapcsolva. Ha a kodek elutasítja a beállítást vagy hibát jelez, az app a normál dekódolásra áll vissza. A statisztikában a dekóder neve mellett látszik, ha az új mód aktív. Az S23-on mérendő a tényleges késleltetés és fogyasztás.
+
 ## Ismert korlátok
 
 - A triggerrezgés még hardveres ellenőrzést igényel az S23-mal és az EF-61W-vel. A SimHub **Test direct DSX trigger vibration** funkciója segít elkülöníteni a Moonlight kimenetét a kontroller/DSX viselkedésétől.

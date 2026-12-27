@@ -282,6 +282,11 @@ public class StreamSettings extends Activity {
                 category.removePreference(findPreference(PreferenceConfiguration.PORTRAIT_STREAM_PREF_STRING));
             }
 
+            if (!MediaCodecHelper.canOfferFastDecode()) {
+                PreferenceCategory category = (PreferenceCategory) findPreference("category_advanced_settings");
+                category.removePreference(findPreference(PreferenceConfiguration.FAST_DECODE_PREF_STRING));
+            }
+
             // hide on-screen controls category on non touch screen devices
             if (!getActivity().getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
                 PreferenceCategory category =
