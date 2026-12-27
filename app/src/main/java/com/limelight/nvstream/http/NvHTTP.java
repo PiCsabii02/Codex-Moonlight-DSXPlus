@@ -77,6 +77,7 @@ public class NvHTTP {
 
     private int httpsPort;
     
+    private volatile boolean requestsCancelled;
     private OkHttpClient httpClientLongConnectTimeout;
     private OkHttpClient httpClientLongConnectNoReadTimeout;
     private OkHttpClient httpClientShortConnectTimeout;
@@ -173,6 +174,10 @@ public class NvHTTP {
         };
 
         httpClientLongConnectTimeout = new OkHttpClient.Builder()
+                .addInterceptor(chain -> {
+                    if (requestsCancelled) throw new IOException("Host request cancelled");
+                    return chain.proceed(chain.request());
+                })
                 .connectionPool(new ConnectionPool(0, 1, TimeUnit.MILLISECONDS))
                 .hostnameVerifier(hv)
                 .readTimeout(READ_TIMEOUT, TimeUnit.MILLISECONDS)
@@ -188,6 +193,12 @@ public class NvHTTP {
         httpClientLongConnectNoReadTimeout = httpClientLongConnectTimeout.newBuilder()
                 .readTimeout(0, TimeUnit.MILLISECONDS)
                 .build();
+    }
+
+    public void cancelRequests() {
+        requestsCancelled = true;
+        // The three client variants share the same dispatcher.
+        httpClientLongConnectTimeout.dispatcher().cancelAll();
     }
 
     public HttpUrl getHttpsUrl(boolean likelyOnline) throws IOException {

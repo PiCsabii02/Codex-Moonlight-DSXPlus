@@ -2895,6 +2895,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void stageStarting(final String stage) {
+        if (conn.isStopRequested()) {
+            // Native startup resets its interrupt flag before the first stage.
+            conn.requestStop();
+            return;
+        }
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -2912,6 +2917,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private void stopConnection() {
         if (connecting || connected) {
             connecting = connected = false;
+            conn.requestStop();
             updatePipAutoEnter();
 
             controllerHandler.stop();
@@ -2934,6 +2940,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void stageFailed(final String stage, final int portFlags, final int errorCode) {
+        if (conn.isStopRequested()) return;
+
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
         final int portTestResult = MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, portFlags);
@@ -2941,6 +2949,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                if (conn.isStopRequested() || isFinishing() || isDestroyed()) return;
                 if (spinner != null) {
                     spinner.dismiss();
                     spinner = null;
@@ -2948,6 +2957,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                 if (!displayedFailureDialog) {
                     displayedFailureDialog = true;
+                    stopConnection();
                     LimeLog.severe(stage + " failed: " + errorCode);
 
                     // If video initialization failed and the surface is still valid, display extra information for the user
@@ -2974,6 +2984,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void connectionTerminated(final int errorCode) {
+        if (conn.isStopRequested()) return;
+
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
         final int portFlags = MoonBridge.getPortFlagsFromTerminationErrorCode(errorCode);
@@ -2982,6 +2994,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                if (conn.isStopRequested() || isFinishing() || isDestroyed()) return;
                 // Let the display go to sleep now
                 getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
@@ -3090,6 +3103,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                if (!connecting || conn.isStopRequested() || isFinishing() || isDestroyed()) return;
                 if (spinner != null) {
                     spinner.dismiss();
                     spinner = null;
@@ -3114,7 +3128,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 h.postDelayed(new Runnable() {
                     @Override
                     public void run() {
-                        setInputGrabState(true);
+                        if (connected && !conn.isStopRequested() && !isFinishing() && !isDestroyed()) {
+                            setInputGrabState(true);
+                        }
                     }
                 }, 500);
 
@@ -3248,6 +3264,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         if (!attemptedConnection) {
             attemptedConnection = true;
+            connecting = true;
 
             // Update GameManager state to indicate we're "loading" while connecting
             UiHelper.notifyStreamConnecting(Game.this);
@@ -3313,10 +3330,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             // Let the decoder know immediately that the surface is gone
             decoderRenderer.prepareForStop();
 
-            if (connected) {
-                stopConnection();
-            }
+            stopConnection();
         }
+        surfaceCreated = false;
     }
 
     @Override

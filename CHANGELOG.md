@@ -1,6 +1,7 @@
 # Changelog
 
 ## v0.8 (unreleased)
+- Fix cancelling a stream during connection setup so it cannot leave the native connection locked or capture input later. Based on the PLN Moonlight fork.
 
 - Added an optional portrait stream view for phones, with a separate on-screen controller layout.
 - Fixed a startup crash in landscape mode caused by the missing update button.
