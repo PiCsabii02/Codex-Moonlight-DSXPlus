@@ -277,6 +277,11 @@ public class StreamSettings extends Activity {
             addPreferencesFromResource(R.xml.preferences);
             PreferenceScreen screen = getPreferenceScreen();
 
+            findPreference("dualsense_test").setOnPreferenceClickListener(preference -> {
+                startActivity(new Intent(getActivity(), DualSenseTestActivity.class));
+                return true;
+            });
+
             if (!PreferenceConfiguration.supportsPortraitStream(getActivity())) {
                 PreferenceCategory category = (PreferenceCategory) findPreference("category_basic_settings");
                 category.removePreference(findPreference(PreferenceConfiguration.PORTRAIT_STREAM_PREF_STRING));

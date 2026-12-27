@@ -32,6 +32,10 @@ A PC alvó módba küldéséhez SimHubnak futnia kell, a plugin kliens-IP-listá
 - **Rumble to haptics** és **Audio-based haptics**: külön kapcsolható.
 - A trigger küszöb 0–255 között, a triggerrezgés erőssége 1–100 között állítható.
 
+## Helyi DualSense teszt
+
+A **Beállítások → Gamepad beállítások → DualSense teszt** képernyőn stream nélkül ellenőrizheted a gombokat, a karokat és a ravaszokat. Bluetooth-on külön indítható rövid rezgés, bal és jobb HD haptika, valamint L2 és R2 impulzus. A kijelzett Bluetooth-visszajelzés a kiküldést mutatja; a rezgést vagy impulzust a kontrolleren kell ellenőrizni.
+
 ## Kísérleti Snapdragon gyorsdekódolás
 
 Kompatibilis telefonon a **Beállítások → Haladó beállítások → Kísérleti Snapdragon gyorsdekódolás** a következő streamnél próbálható ki. A funkció alapból ki van kapcsolva. Ha a kodek elutasítja a beállítást vagy hibát jelez, az app a normál dekódolásra áll vissza. A statisztikában a dekóder neve mellett látszik, ha az új mód aktív. Az S23-on mérendő a tényleges késleltetés és fogyasztás.

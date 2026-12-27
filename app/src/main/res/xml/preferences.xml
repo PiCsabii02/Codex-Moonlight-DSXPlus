@@ -165,6 +165,10 @@
             android:title="@string/title_checkbox_gamepad_motion_fallback"
             android:summary="@string/summary_checkbox_gamepad_motion_fallback"
             android:defaultValue="false" />
+        <Preference
+            android:key="dualsense_test"
+            android:title="@string/title_dualsense_test"
+            android:summary="@string/summary_dualsense_test" />
         <com.limelight.preferences.UpdateCheckerPreference
             android:key="check_for_updates"
             android:title="@string/title_app_updates"

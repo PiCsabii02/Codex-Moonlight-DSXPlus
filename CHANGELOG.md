@@ -2,6 +2,7 @@
 
 ## v0.8 (unreleased)
 
+- Added a standalone DualSense input and Bluetooth output test with rumble, stereo HD haptics, and short trigger pulses.
 - Added Save and reconnect to the quick stream settings. It resumes only the current host app.
 - Added optional Snapdragon fast decoding with standard decoder fallback, inspired by the sjpalicki fork.
 - Added a quick menu monitor picker using Sunshine shortcuts, inspired by Moonbeam.

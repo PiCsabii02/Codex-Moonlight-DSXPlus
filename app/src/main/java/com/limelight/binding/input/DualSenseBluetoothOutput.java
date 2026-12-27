@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.util.Log;
+import android.view.InputDevice;
 
 import org.json.JSONObject;
 import org.lsposed.hiddenapibypass.HiddenApiBypass;
@@ -22,6 +23,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.CRC32;
 
 /** Sends DualSense Bluetooth output reports to a controller paired with this Android device. */
@@ -32,6 +34,19 @@ public final class DualSenseBluetoothOutput {
     private static final int MAX_GAMEPADS = 16;
     private static final int LEFT_TRIGGER_FLAG = 0x08;
     private static final int RIGHT_TRIGGER_FLAG = 0x04;
+    private static final AtomicInteger STREAM_OUTPUTS = new AtomicInteger();
+
+    public enum TestEffect { RUMBLE, HAPTICS_LEFT, HAPTICS_RIGHT, TRIGGER_LEFT, TRIGGER_RIGHT }
+    public enum TestConnection { STREAM_ACTIVE, BLUETOOTH_UNAVAILABLE, BLUETOOTH_OFF, HID_UNAVAILABLE, WAITING, NO_CONTROLLER, READY }
+    public enum TestResult { IDLE, RUNNING, SUBMITTED, REJECTED }
+
+    private final boolean diagnosticOnly;
+    private TestEffect testEffect;
+    private BluetoothDevice testTarget;
+    private boolean profileRequested;
+    private TestResult testResult = TestResult.IDLE;
+    private ScheduledFuture<?> testTimer;
+    private int testGeneration;
 
     private final Context context;
     private final BluetoothAdapter adapter;
@@ -74,6 +89,19 @@ public final class DualSenseBluetoothOutput {
     public DualSenseBluetoothOutput(Context context, boolean triggerRumbleAssistEnabled,
                                     boolean rumbleToHapticsEnabled, int triggerRumbleThreshold,
                                     int triggerRumbleStrength) {
+        this(context, triggerRumbleAssistEnabled, rumbleToHapticsEnabled, triggerRumbleThreshold,
+                triggerRumbleStrength, false);
+    }
+
+    public static DualSenseBluetoothOutput openDiagnostics(Context context) {
+        return new DualSenseBluetoothOutput(context, false, false, 48, 30, true);
+    }
+
+    private DualSenseBluetoothOutput(Context context, boolean triggerRumbleAssistEnabled,
+                                     boolean rumbleToHapticsEnabled, int triggerRumbleThreshold,
+                                     int triggerRumbleStrength, boolean diagnosticOnly) {
+        this.diagnosticOnly = diagnosticOnly;
+        if (!diagnosticOnly) STREAM_OUTPUTS.incrementAndGet();
         this.context = context.getApplicationContext();
         this.triggerRumbleAssistEnabled = triggerRumbleAssistEnabled;
         this.rumbleToHapticsEnabled = rumbleToHapticsEnabled;
@@ -82,7 +110,7 @@ public final class DualSenseBluetoothOutput {
         this.adapter = BluetoothAdapter.getDefaultAdapter();
         audioWriterThread = new Thread(this::audioWriterLoop, "Moonlight-DualSense-HD-Haptics");
         audioWriterThread.setDaemon(true);
-        audioWriterThread.start();
+        if (!diagnosticOnly) audioWriterThread.start();
         try {
             HiddenApiBypass.addHiddenApiExemptions("Landroid/bluetooth/BluetoothHidHost;");
         } catch (Throwable ex) {
@@ -94,7 +122,7 @@ public final class DualSenseBluetoothOutput {
             return;
         }
         try {
-            adapter.getProfileProxy(this.context, new BluetoothProfile.ServiceListener() {
+            profileRequested = adapter.getProfileProxy(this.context, new BluetoothProfile.ServiceListener() {
                 @Override
                 public void onServiceConnected(int profile, BluetoothProfile proxy) {
                     synchronized (DualSenseBluetoothOutput.this) {
@@ -120,6 +148,111 @@ public final class DualSenseBluetoothOutput {
         } catch (Exception ex) {
             Log.e(TAG, "Could not open the Bluetooth HID host profile", ex);
         }
+    }
+
+    public static boolean isDualSenseInput(InputDevice device) {
+        return device != null && device.getVendorId() == 0x054c &&
+                (device.getProductId() == 0x0ce6 || device.getProductId() == 0x0df2);
+    }
+
+    public synchronized TestConnection getTestConnection() {
+        if (STREAM_OUTPUTS.get() != 0) return TestConnection.STREAM_ACTIVE;
+        if (adapter == null) return TestConnection.BLUETOOTH_UNAVAILABLE;
+        if (closed || !hasConnectPermission()) return TestConnection.WAITING;
+        try {
+            if (!adapter.isEnabled()) return TestConnection.BLUETOOTH_OFF;
+        } catch (SecurityException e) {
+            return TestConnection.WAITING;
+        }
+        if (!profileRequested) return TestConnection.HID_UNAVAILABLE;
+        if (hidHost == null) return TestConnection.WAITING;
+        findControllerLocked();
+        return controller == null ? TestConnection.NO_CONTROLLER : TestConnection.READY;
+    }
+
+    public synchronized TestResult getTestResult() {
+        return testResult;
+    }
+
+    public synchronized void playTest(TestEffect effect) {
+        if (!diagnosticOnly || getTestConnection() != TestConnection.READY) return;
+        stopTestLocked();
+        testTarget = controller;
+        testEffect = effect;
+        testResult = TestResult.RUNNING;
+        int generation = testGeneration;
+
+        if (effect == TestEffect.HAPTICS_LEFT || effect == TestEffect.HAPTICS_RIGHT) {
+            audioHapticsEnabled = true;
+            if (!sendReportLocked(false)) {
+                finishTestLocked(false);
+                return;
+            }
+            int channel = effect == TestEffect.HAPTICS_LEFT ? 0 : 1;
+            byte[] wave = new byte[64];
+            for (int i = 0; i < 32; i++) {
+                // One 93.75 Hz cycle per packet, on the selected actuator only.
+                wave[2 * i + channel] = (byte) Math.round(32 * Math.sin(2 * Math.PI * i / 32));
+            }
+            long deadline = android.os.SystemClock.elapsedRealtime() + 260;
+            testTimer = pulseTimer.scheduleWithFixedDelay(() -> {
+                synchronized (DualSenseBluetoothOutput.this) {
+                    if (generation != testGeneration) return;
+                    if (STREAM_OUTPUTS.get() != 0) {
+                        finishTestLocked(false);
+                    } else if (android.os.SystemClock.elapsedRealtime() >= deadline) {
+                        finishTestLocked(true);
+                    } else if (!sendAudioHapticsFrameLocked(wave)) {
+                        finishTestLocked(false);
+                    }
+                }
+            }, 0, 11, TimeUnit.MILLISECONDS);
+            return;
+        }
+
+        if (effect == TestEffect.RUMBLE) {
+            gameLowRumble = 75;
+            gameHighRumble = 45;
+        } else if (effect == TestEffect.TRIGGER_LEFT) {
+            nativeLeft = triggerVibrationPulse();
+        } else {
+            nativeRight = triggerVibrationPulse();
+        }
+        if (!sendReportLocked(false)) {
+            finishTestLocked(false);
+            return;
+        }
+        int durationMs = effect == TestEffect.RUMBLE ? 260 : 650;
+        testTimer = pulseTimer.schedule(() -> {
+            synchronized (DualSenseBluetoothOutput.this) {
+                if (generation == testGeneration) finishTestLocked(true);
+            }
+        }, durationMs, TimeUnit.MILLISECONDS);
+    }
+
+    private void finishTestLocked(boolean submitted) {
+        boolean cleared = stopTestLocked();
+        testResult = submitted && cleared ? TestResult.SUBMITTED : TestResult.REJECTED;
+    }
+
+    private boolean stopTestLocked() {
+        testGeneration++;
+        if (testTimer != null) {
+            testTimer.cancel(false);
+            testTimer = null;
+        }
+        if (testEffect == null) return true;
+
+        boolean audioCleared = !audioHapticsEnabled || sendAudioHapticsFrameLocked(new byte[64]);
+        audioHapticsEnabled = false;
+        gameLowRumble = gameHighRumble = 0;
+        nativeLeft = offBlock();
+        nativeRight = offBlock();
+        boolean clearTriggers = testEffect == TestEffect.TRIGGER_LEFT || testEffect == TestEffect.TRIGGER_RIGHT;
+        testEffect = null;
+        boolean reportCleared = sendReportLocked(clearTriggers);
+        testTarget = null;
+        return reportCleared && audioCleared;
     }
 
     public synchronized boolean isReady() {
@@ -313,14 +446,19 @@ public final class DualSenseBluetoothOutput {
 
     public synchronized void shutdown() {
         if (closed) return;
-        if (assistPulseExpiry != null) assistPulseExpiry.cancel(false);
-        clearRemoteState();
-        gameLowRumble = 0;
-        gameHighRumble = 0;
-        nativeLeft = offBlock();
-        nativeRight = offBlock();
-        sendReportLocked();
+        if (diagnosticOnly) {
+            stopTestLocked();
+        } else {
+            if (assistPulseExpiry != null) assistPulseExpiry.cancel(false);
+            clearRemoteState();
+            gameLowRumble = 0;
+            gameHighRumble = 0;
+            nativeLeft = offBlock();
+            nativeRight = offBlock();
+            sendReportLocked();
+        }
         closed = true;
+        if (!diagnosticOnly) STREAM_OUTPUTS.decrementAndGet();
         audioFrames.clear();
         audioWriterThread.interrupt();
         pulseTimer.shutdownNow();
@@ -336,6 +474,11 @@ public final class DualSenseBluetoothOutput {
         try {
             List<BluetoothDevice> devices = hidHost.getConnectedDevices();
             if (devices == null) return;
+            if (diagnosticOnly) {
+                controller = testTarget == null ? findTestController(devices)
+                        : devices.contains(testTarget) ? testTarget : null;
+                return;
+            }
             for (BluetoothDevice device : devices) {
                 String name = device.getName();
                 if (name != null && (name.toLowerCase(Locale.ROOT).contains("dualsense") ||
@@ -355,14 +498,44 @@ public final class DualSenseBluetoothOutput {
         }
     }
 
+    private static BluetoothDevice findTestController(List<BluetoothDevice> devices) {
+        BluetoothDevice match = null;
+        for (BluetoothDevice device : devices) {
+            String name = device.getName();
+            if (name != null && name.toLowerCase(Locale.ROOT).contains("dualsense")) {
+                if (match != null) return null; // An explicit choice is needed if two pads are connected.
+                match = device;
+            }
+        }
+        if (match != null || devices.size() != 1) return match;
+
+        // Some firmware calls a DualSense "Wireless Controller", also a DS4 name.
+        // Match a generic name only if Android reports a Sony DualSense product ID.
+        BluetoothDevice only = devices.get(0);
+        String name = only.getName();
+        if (name != null && name.equalsIgnoreCase("Wireless Controller")) {
+            for (int id : InputDevice.getDeviceIds()) {
+                InputDevice input = InputDevice.getDevice(id);
+                if (isDualSenseInput(input) && name.equalsIgnoreCase(input.getName())) {
+                    return only;
+                }
+            }
+        }
+        return null;
+    }
+
     private boolean hasConnectPermission() {
         return Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
                 context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
     }
 
     private void sendReportLocked() {
+        sendReportLocked(false);
+    }
+
+    private boolean sendReportLocked(boolean clearTestTriggers) {
         findControllerLocked();
-        if (hidHost == null || controller == null || closed) return;
+        if (hidHost == null || controller == null || closed) return false;
         if (!lightbarInitialized) sendLightbarSetupLocked();
         byte[] report = new byte[BT_REPORT_SIZE];
         report[0] = 0x31;
@@ -370,8 +543,8 @@ public final class DualSenseBluetoothOutput {
         report[2] = 0x10;
         byte[] left = remoteOverride ? remoteLeft : nativeLeft;
         byte[] right = remoteOverride ? remoteRight : nativeRight;
-        boolean leftTriggerEffect = assistPulseLeft || left[0] != 0x05;
-        boolean rightTriggerEffect = assistPulseRight || right[0] != 0x05;
+        boolean leftTriggerEffect = clearTestTriggers || assistPulseLeft || left[0] != 0x05;
+        boolean rightTriggerEffect = clearTestTriggers || assistPulseRight || right[0] != 0x05;
         if (audioHapticsEnabled) {
             // valid_flag1: power-save control, lightbar low-pass, haptics low-pass.
             // Leave valid_flag0 at zero: compatible rumble takes the actuators out
@@ -408,7 +581,7 @@ public final class DualSenseBluetoothOutput {
         report[76] = (byte) (value >>> 16);
         report[77] = (byte) (value >>> 24);
 
-        sendHidReportLocked(report, "DualSense Bluetooth output report was rejected");
+        return sendHidReportLocked(report, "DualSense Bluetooth output report was rejected");
     }
 
     private void sendLightbarSetupLocked() {
@@ -453,9 +626,9 @@ public final class DualSenseBluetoothOutput {
         }
     }
 
-    private void sendAudioHapticsFrameLocked(byte[] samples) {
+    private boolean sendAudioHapticsFrameLocked(byte[] samples) {
         findControllerLocked();
-        if (hidHost == null || controller == null || closed) return;
+        if (hidHost == null || controller == null || closed) return false;
         byte[] report = new byte[142];
         report[0] = 0x32;
         report[1] = (byte) ((sequence++ & 0x0f) << 4);
@@ -475,19 +648,21 @@ public final class DualSenseBluetoothOutput {
         report[139] = (byte) (value >>> 8);
         report[140] = (byte) (value >>> 16);
         report[141] = (byte) (value >>> 24);
-        sendHidReportLocked(report, "DualSense Bluetooth HD haptics report was rejected");
+        return sendHidReportLocked(report, "DualSense Bluetooth HD haptics report was rejected");
     }
 
-    private void sendHidReportLocked(byte[] report, String errorMessage) {
+    private boolean sendHidReportLocked(byte[] report, String errorMessage) {
         try {
             // BluetoothHidHost.sendData(BluetoothDevice, String) is a hidden Android API.
-            HiddenApiBypass.invoke(hidHost.getClass(), hidHost, "sendData", controller, toHex(report));
+            Object result = HiddenApiBypass.invoke(hidHost.getClass(), hidHost, "sendData", controller, toHex(report));
+            return !Boolean.FALSE.equals(result);
         } catch (Throwable ex) {
             long now = System.currentTimeMillis();
             if (now - lastHidErrorLogMs >= 5000) {
                 lastHidErrorLogMs = now;
                 Log.e(TAG, errorMessage, ex);
             }
+            return false;
         }
     }
 
