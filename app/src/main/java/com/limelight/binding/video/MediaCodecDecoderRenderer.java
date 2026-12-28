@@ -91,7 +91,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private static final int CR_FLAG_CHOREOGRAPHER = 0x4;
     private static final int CR_FLAG_ALL = CR_FLAG_INPUT_THREAD | CR_FLAG_RENDER_THREAD | CR_FLAG_CHOREOGRAPHER;
     private int codecRecoveryThreadQuiescedFlags = 0;
-    private int codecRecoveryAttempts = 0;
+    private volatile int codecRecoveryAttempts = 0;
     private volatile boolean fastDecodeActive;
     private volatile boolean fastDecodeFailed;
 
@@ -118,6 +118,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
     private LinkedBlockingQueue<Integer> outputBufferQueue = new LinkedBlockingQueue<>();
     private static final int OUTPUT_BUFFER_QUEUE_LIMIT = 2;
+    private static final long INPUT_BUFFER_RESTART_TIMEOUT_MS = 2000;
+    private static final long INPUT_BUFFER_FAILURE_TIMEOUT_MS = 5000;
     private long lastRenderedFrameTimeNanos;
     private HandlerThread choreographerHandlerThread;
     private Handler choreographerHandler;
@@ -708,6 +710,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         // We need some sort of recovery, so quiesce all threads before starting that
         synchronized (codecRecoveryMonitor) {
+            if (codecRecoveryType.get() == CR_RECOVERY_TYPE_NONE) {
+                return false;
+            }
             if (choreographerHandlerThread == null) {
                 // If we have no choreographer thread, we can just mark that as quiesced right now.
                 codecRecoveryThreadQuiescedFlags |= CR_FLAG_CHOREOGRAPHER;
@@ -1084,13 +1089,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                                 // NB: We have to do this on the producer side because the consumer may not
                                 // run for a while (if there is a huge mismatch between stream FPS and display
                                 // refresh rate).
-                                if (outputBufferQueue.size() == OUTPUT_BUFFER_QUEUE_LIMIT) {
-                                    try {
-                                        videoDecoder.releaseOutputBuffer(outputBufferQueue.take(), false);
-                                    } catch (InterruptedException e) {
-                                        // We're shutting down, so we can just drop this buffer on the floor
-                                        // and it will be reclaimed when the codec is released.
-                                        return;
+                                if (outputBufferQueue.size() >= OUTPUT_BUFFER_QUEUE_LIMIT) {
+                                    // The Choreographer may have drained the queue since the size check.
+                                    Integer oldestBuffer = outputBufferQueue.poll();
+                                    if (oldestBuffer != null) {
+                                        videoDecoder.releaseOutputBuffer(oldestBuffer, false);
                                     }
                                 }
 
@@ -1145,8 +1148,24 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         try {
             // If we don't have an input buffer index yet, fetch one now
-            while (nextInputBufferIndex < 0 && !stopping) {
+            while (nextInputBufferIndex < 0 && !stopping &&
+                    codecRecoveryType.get() == CR_RECOVERY_TYPE_NONE) {
                 nextInputBufferIndex = videoDecoder.dequeueInputBuffer(10000);
+                if (nextInputBufferIndex < 0 && !stopping) {
+                    long waitMs = SystemClock.uptimeMillis() - startTime;
+                    if (waitMs >= INPUT_BUFFER_RESTART_TIMEOUT_MS && codecRecoveryAttempts < CR_MAX_TRIES) {
+                        synchronized (codecRecoveryMonitor) {
+                            if (!stopping && codecRecoveryType.compareAndSet(
+                                    CR_RECOVERY_TYPE_NONE, CR_RECOVERY_TYPE_RESTART)) {
+                                LimeLog.warning("Decoder stopped providing input buffers after " + waitMs + " ms; restarting");
+                                break;
+                            }
+                        }
+                    }
+                    if (waitMs >= INPUT_BUFFER_FAILURE_TIMEOUT_MS) {
+                        break;
+                    }
+                }
             }
 
             // Get the backing ByteBuffer for the input buffer index
@@ -1181,15 +1200,15 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         }
 
         if (nextInputBuffer == null) {
-            // We've been hung for 5 seconds and no other exception was reported,
-            // so generate a decoder hung exception
-            if (deltaMs >= 5000 && initialException == null) {
-                DecoderHungException decoderHungException = new DecoderHungException(deltaMs);
+            // Report the stall or the original decoder error once recovery attempts are exhausted.
+            if (!stopping && deltaMs >= INPUT_BUFFER_FAILURE_TIMEOUT_MS) {
+                RendererException exception = initialException != null ? initialException :
+                        new RendererException(this, new DecoderHungException(deltaMs));
                 if (!reportedCrash) {
                     reportedCrash = true;
-                    crashListener.notifyCrash(decoderHungException);
+                    crashListener.notifyCrash(exception);
                 }
-                throw new RendererException(this, decoderHungException);
+                throw exception;
             }
 
             return false;

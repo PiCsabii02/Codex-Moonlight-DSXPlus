@@ -134,7 +134,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private boolean statsOverlayEnabled;
     private boolean leftTriggerHeld;
     private boolean rightTriggerHeld;
+    private static final long QUICK_MENU_HOLD_MS = 650;
     private AlertDialog quickMenuDialog;
+    private KeyEvent quickMenuKeyDown;
     private static final String FLOATING_KEYBOARD_PREF = "quick_menu_floating_keyboard";
     private static final String MONITOR_SWITCH_ITEM = "monitor_switch";
     private static final int SUNSHINE_MONITOR_COUNT = 12;
@@ -859,6 +861,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
 
+        if (!hasFocus) quickMenuKeyDown = null;
+
         // We can't guarantee the state of modifiers keys which may have
         // lifted while focus was not on us. Clear the modifier state.
         this.modifierFlags = 0;
@@ -1346,6 +1350,18 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         quickMenuDialog = new AlertDialog.Builder(this).setCustomTitle(createQuickMenuHeader())
                 .setView(scroll).setNegativeButton("Bezárás", null).create();
+        quickMenuDialog.setOnKeyListener((dialog, keyCode, event) -> {
+            if (keyCode == KeyEvent.KEYCODE_BUTTON_B) {
+                if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) dialog.dismiss();
+                return true;
+            }
+            View focused = quickMenuDialog.getCurrentFocus();
+            if (keyCode == KeyEvent.KEYCODE_BUTTON_A && focused != null && focused.isClickable()) {
+                if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) focused.performClick();
+                return true;
+            }
+            return false;
+        });
         quickMenuDialog.show();
     }
 
@@ -2053,6 +2069,51 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     private byte getModifierState() {
         return (byte) modifierFlags;
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        int key = event.getKeyCode();
+        if (!connected || blackScreenActive || (key != KeyEvent.KEYCODE_MENU && key != KeyEvent.KEYCODE_INFO &&
+                key != KeyEvent.KEYCODE_DPAD_CENTER && key != KeyEvent.KEYCODE_BUTTON_MODE)) {
+            return super.dispatchKeyEvent(event);
+        }
+        InputDevice device = event.getDevice();
+        boolean dualSense = DualSenseBluetoothOutput.isDualSenseInput(device);
+        boolean controller = dualSense || event.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
+                (device != null && device.supportsSource(InputDevice.SOURCE_JOYSTICK));
+        boolean remoteShortcut = !controller && (key == KeyEvent.KEYCODE_MENU || key == KeyEvent.KEYCODE_INFO);
+        boolean holdShortcut = (!controller && key == KeyEvent.KEYCODE_DPAD_CENTER) ||
+                (key == KeyEvent.KEYCODE_BUTTON_MODE && dualSense);
+        if ((!remoteShortcut && !holdShortcut) ||
+                ((getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK) !=
+                        Configuration.UI_MODE_TYPE_TELEVISION &&
+                        !getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK) &&
+                        !getPackageManager().hasSystemFeature(PackageManager.FEATURE_TELEVISION))) {
+            return super.dispatchKeyEvent(event);
+        }
+
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (event.getRepeatCount() == 0) quickMenuKeyDown = event;
+            return true;
+        }
+
+        KeyEvent down = quickMenuKeyDown;
+        if (event.getAction() != KeyEvent.ACTION_UP || down == null ||
+                down.getKeyCode() != key || down.getDeviceId() != event.getDeviceId()) {
+            return super.dispatchKeyEvent(event);
+        }
+        quickMenuKeyDown = null;
+        if (event.isCanceled()) return true;
+        if (remoteShortcut || event.getEventTime() - down.getEventTime() >= QUICK_MENU_HOLD_MS) {
+            if (quickMenuDialog == null || !quickMenuDialog.isShowing()) showQuickMenu();
+            return true;
+        }
+
+        // The short press still belongs to the stream. Send both events together, so
+        // a long press never leaks a gamepad PS or remote OK press to the host.
+        super.dispatchKeyEvent(down);
+        return super.dispatchKeyEvent(event);
     }
 
     @Override

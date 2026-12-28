@@ -2,12 +2,15 @@ package com.limelight.binding.audio;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTrack;
 import android.media.audiofx.AudioEffect;
 import android.os.Build;
+import android.os.SystemClock;
 
 import com.limelight.LimeLog;
 import com.limelight.binding.input.DualSenseBluetoothOutput;
@@ -16,16 +19,30 @@ import com.limelight.nvstream.jni.MoonBridge;
 
 public class AndroidAudioRenderer implements AudioRenderer {
 
+    private static final int TV_AUDIO_BUFFER_MS = 60;
+    private static final int TV_WRITE_TIMEOUT_MS = 20;
+    private static final int AUDIO_STALL_TIMEOUT_MS = 250;
+    private static final int TRACK_RETRY_INTERVAL_MS = 1000;
+    private static final int AUDIO_LOG_INTERVAL_MS = 10000;
+
     private final Context context;
     private final boolean enableAudioFx;
+    private final boolean tvAudio;
     private final DualSenseBluetoothOutput dualSenseOutput;
     private volatile boolean audioHapticsEnabled;
     private volatile boolean rumbleToHapticsEnabled;
     private final double audioHapticsGain;
 
-    private AudioTrack track;
+    private volatile AudioTrack track;
+    private volatile boolean stopping;
+    private int channelConfig;
+    private int bytesPerPacket;
     private int channelCount;
     private int sourceSampleRate;
+    private long stalledWriteSinceMs;
+    private long nextTrackRetryMs;
+    private long nextAudioLogMs;
+    private int lastUnderrunCount;
     private double resamplePhase;
     private double lowPassLeft, lowPassRight, highPassLeft, highPassRight, previousLowPassLeft, previousLowPassRight;
     private double lowPassAlpha, highPassAlpha;
@@ -41,6 +58,9 @@ public class AndroidAudioRenderer implements AudioRenderer {
                                 boolean rumbleToHapticsEnabled) {
         this.context = context;
         this.enableAudioFx = enableAudioFx;
+        this.tvAudio = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK) ==
+                Configuration.UI_MODE_TYPE_TELEVISION ||
+                context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK);
         this.dualSenseOutput = dualSenseOutput;
         this.audioHapticsEnabled = audioHapticsEnabled && dualSenseOutput != null;
         this.rumbleToHapticsEnabled = rumbleToHapticsEnabled && dualSenseOutput != null;
@@ -101,13 +121,15 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     @Override
     public int setup(MoonBridge.AudioConfiguration audioConfiguration, int sampleRate, int samplesPerFrame) {
+        stopping = false;
+        stalledWriteSinceMs = 0;
+        nextTrackRetryMs = 0;
+        nextAudioLogMs = 0;
+        lastUnderrunCount = 0;
         channelCount = audioConfiguration.channelCount;
         sourceSampleRate = sampleRate;
         lowPassAlpha = 1.0 - Math.exp(-2.0 * Math.PI * 1200.0 / sampleRate);
         highPassAlpha = Math.exp(-2.0 * Math.PI * 70.0 / sampleRate);
-        int channelConfig;
-        int bytesPerFrame;
-
         switch (audioConfiguration.channelCount)
         {
             case 2:
@@ -132,90 +154,8 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
         LimeLog.info("Audio channel config: "+String.format("0x%X", channelConfig));
 
-        bytesPerFrame = audioConfiguration.channelCount * samplesPerFrame * 2;
-
-        // We're not supposed to request less than the minimum
-        // buffer size for our buffer, but it appears that we can
-        // do this on many devices and it lowers audio latency.
-        // We'll try the small buffer size first and if it fails,
-        // use the recommended larger buffer size.
-
-        for (int i = 0; i < 4; i++) {
-            boolean lowLatency;
-            int bufferSize;
-
-            // We will try:
-            // 1) Small buffer, low latency mode
-            // 2) Large buffer, low latency mode
-            // 3) Small buffer, standard mode
-            // 4) Large buffer, standard mode
-
-            switch (i) {
-                case 0:
-                case 1:
-                    lowLatency = true;
-                    break;
-                case 2:
-                case 3:
-                    lowLatency = false;
-                    break;
-                default:
-                    // Unreachable
-                    throw new IllegalStateException();
-            }
-
-            switch (i) {
-                case 0:
-                case 2:
-                    bufferSize = bytesPerFrame * 2;
-                    break;
-
-                case 1:
-                case 3:
-                    // Try the larger buffer size
-                    bufferSize = Math.max(AudioTrack.getMinBufferSize(sampleRate,
-                            channelConfig,
-                            AudioFormat.ENCODING_PCM_16BIT),
-                            bytesPerFrame * 2);
-
-                    // Round to next frame
-                    bufferSize = (((bufferSize + (bytesPerFrame - 1)) / bytesPerFrame) * bytesPerFrame);
-                    break;
-                default:
-                    // Unreachable
-                    throw new IllegalStateException();
-            }
-
-            // Skip low latency options if hardware sample rate doesn't match the content
-            if (AudioTrack.getNativeOutputSampleRate(AudioManager.STREAM_MUSIC) != sampleRate && lowLatency) {
-                continue;
-            }
-
-            // Skip low latency options when using audio effects, since low latency mode
-            // precludes the use of the audio effect pipeline (as of Android 13).
-            if (enableAudioFx && lowLatency) {
-                continue;
-            }
-
-            try {
-                track = createAudioTrack(channelConfig, sampleRate, bufferSize, lowLatency);
-                track.play();
-
-                // Successfully created working AudioTrack. We're done here.
-                LimeLog.info("Audio track configuration: "+bufferSize+" "+lowLatency);
-                break;
-            } catch (Exception e) {
-                // Try to release the AudioTrack if we got far enough
-                e.printStackTrace();
-                try {
-                    if (track != null) {
-                        track.release();
-                        track = null;
-                    }
-                } catch (Exception ignored) {}
-            }
-        }
-
+        bytesPerPacket = channelCount * samplesPerFrame * Short.BYTES;
+        track = openPlaybackTrack(tvAudio);
         if (track == null) {
             // Couldn't create any audio track for playback
             return -2;
@@ -228,28 +168,128 @@ public class AndroidAudioRenderer implements AudioRenderer {
         return 0;
     }
 
+    private AudioTrack openPlaybackTrack(boolean buffered) {
+        int smallBuffer = bytesPerPacket * 2;
+        int minBuffer = AudioTrack.getMinBufferSize(sourceSampleRate, channelConfig,
+                AudioFormat.ENCODING_PCM_16BIT);
+        int standardBuffer = Math.max(minBuffer, smallBuffer);
+        int bufferedSize = Math.max(standardBuffer,
+                sourceSampleRate * TV_AUDIO_BUFFER_MS / 1000 * channelCount * Short.BYTES);
+        boolean lowLatencySupported = !enableAudioFx &&
+                AudioTrack.getNativeOutputSampleRate(AudioManager.STREAM_MUSIC) == sourceSampleRate;
+
+        // Prefer a standard, larger buffer on TV. If it is rejected, try the platform minimum.
+        // Elsewhere, keep the existing small/large, low-latency/standard preferences.
+        int[] sizes = buffered ? new int[] { bufferedSize, standardBuffer } :
+                new int[] { smallBuffer, standardBuffer, smallBuffer, standardBuffer };
+        for (int i = 0; i < sizes.length; i++) {
+            boolean lowLatency = !buffered && i < 2;
+            if (lowLatency && !lowLatencySupported) continue;
+            if (buffered && i > 0 && sizes[i] == sizes[0]) break;
+
+            int bufferSize = ((sizes[i] + bytesPerPacket - 1) / bytesPerPacket) * bytesPerPacket;
+            AudioTrack candidate = null;
+            try {
+                candidate = createAudioTrack(channelConfig, sourceSampleRate, bufferSize, lowLatency);
+                candidate.play();
+                LimeLog.info("Audio track configuration: " + bufferSize + " bytes, low latency=" + lowLatency);
+                return candidate;
+            } catch (RuntimeException e) {
+                LimeLog.warning("Unable to start AudioTrack: " + e);
+                if (candidate != null) candidate.release();
+            }
+        }
+        return null;
+    }
+
     @Override
     public void playDecodedAudio(short[] audioData) {
+        if (stopping) return;
+        AudioTrack current = track;
+        if (current == null) {
+            recoverPlayback("audio output is unavailable");
+            return;
+        }
+
         long pendingAudioMs = MoonBridge.getPendingAudioDuration();
         if (dualSenseOutput != null) dualSenseOutput.updateHapticPlaybackBacklog(pendingAudioMs);
-        // Only queue up to 40 ms of pending audio data in addition to what AudioTrack is buffering for us.
-        if (pendingAudioMs < 40) {
-            // Keep the haptic timeline aligned with audio that will actually be played. We drop this
-            // decoded audio chunk below when the playback queue is backed up, so discard its haptics too.
-            if (audioHapticsEnabled || rumbleToHapticsEnabled) processAudioHaptics(audioData);
-            // This will block until the write is completed. That can cause a backlog
-            // of pending audio data, so we do the above check to be able to bound
-            // latency at 40 ms in that situation.
-            track.write(audioData, 0, audioData.length);
+        // Bound the native packet backlog separately from the AudioTrack buffer.
+        if (pendingAudioMs >= (tvAudio ? TV_AUDIO_BUFFER_MS : 40)) {
+            logAudioIssue("Dropping stale audio, pending: " + pendingAudioMs + " ms");
+            return;
         }
-        else {
-            LimeLog.info("Too much pending audio data: " + MoonBridge.getPendingAudioDuration() +" ms");
+
+        boolean boundedWrite = tvAudio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M;
+        long deadlineMs = SystemClock.uptimeMillis() + TV_WRITE_TIMEOUT_MS;
+        int written = 0;
+        int result = 0;
+        do {
+            result = boundedWrite ? current.write(audioData, written, audioData.length - written,
+                    AudioTrack.WRITE_NON_BLOCKING) : current.write(audioData, 0, audioData.length);
+            if (result < 0) break;
+            written += result;
+            if (boundedWrite && result == 0 && !stopping) SystemClock.sleep(1);
+        } while (boundedWrite && written < audioData.length && !stopping &&
+                SystemClock.uptimeMillis() < deadlineMs);
+
+        if (stopping) return;
+        if (written > 0) {
+            stalledWriteSinceMs = 0;
+            if (audioHapticsEnabled || rumbleToHapticsEnabled) processAudioHaptics(audioData, written);
+        }
+
+        if (result == AudioTrack.ERROR_DEAD_OBJECT || result == AudioTrack.ERROR_INVALID_OPERATION) {
+            recoverPlayback("AudioTrack write error " + result);
+            return;
+        } else if (result < 0) {
+            logAudioIssue("AudioTrack write error " + result);
+        } else if (boundedWrite && written == 0) {
+            long nowMs = SystemClock.uptimeMillis();
+            if (stalledWriteSinceMs == 0) stalledWriteSinceMs = nowMs;
+            if (nowMs - stalledWriteSinceMs >= AUDIO_STALL_TIMEOUT_MS) {
+                recoverPlayback("AudioTrack stopped accepting samples");
+                return;
+            }
+        }
+
+        if (tvAudio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            int underruns = current.getUnderrunCount();
+            if (underruns > lastUnderrunCount && SystemClock.uptimeMillis() >= nextAudioLogMs) {
+                logAudioIssue("AudioTrack underruns: " + underruns + ", pending: " + pendingAudioMs + " ms");
+                lastUnderrunCount = underruns;
+            }
         }
     }
 
-    private void processAudioHaptics(short[] audioData) {
+    private void logAudioIssue(String message) {
+        long nowMs = SystemClock.uptimeMillis();
+        if (nowMs >= nextAudioLogMs) {
+            LimeLog.warning(message);
+            nextAudioLogMs = nowMs + AUDIO_LOG_INTERVAL_MS;
+        }
+    }
+
+    private synchronized void recoverPlayback(String reason) {
+        long nowMs = SystemClock.uptimeMillis();
+        if (stopping || nowMs < nextTrackRetryMs) return;
+
+        LimeLog.warning("Recreating audio output: " + reason);
+        nextTrackRetryMs = nowMs + TRACK_RETRY_INTERVAL_MS;
+        AudioTrack old = track;
+        track = null;
+        if (old != null) {
+            sendAudioEffectSession(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION, old);
+            old.release();
+        }
+        stalledWriteSinceMs = 0;
+        lastUnderrunCount = 0;
+        track = openPlaybackTrack(true);
+        sendAudioEffectSession(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION, track);
+    }
+
+    private void processAudioHaptics(short[] audioData, int writtenSamples) {
         if (sourceSampleRate <= 0 || channelCount <= 0) return;
-        int frames = audioData.length / channelCount;
+        int frames = writtenSamples / channelCount;
         double outputStep = 3000.0 / sourceSampleRate;
         for (int i = 0; i < frames; i++) {
             double left = audioHapticsEnabled ? audioData[i * channelCount] / 32768.0 : 0.0;
@@ -286,10 +326,13 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     @Override
     public void start() {
-        if (enableAudioFx) {
-            // Open an audio effect control session to allow equalizers to apply audio effects
-            Intent i = new Intent(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION);
-            i.putExtra(AudioEffect.EXTRA_AUDIO_SESSION, track.getAudioSessionId());
+        sendAudioEffectSession(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION, track);
+    }
+
+    private void sendAudioEffectSession(String action, AudioTrack audioTrack) {
+        if (enableAudioFx && audioTrack != null) {
+            Intent i = new Intent(action);
+            i.putExtra(AudioEffect.EXTRA_AUDIO_SESSION, audioTrack.getAudioSessionId());
             i.putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.getPackageName());
             i.putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_GAME);
             context.sendBroadcast(i);
@@ -297,23 +340,32 @@ public class AndroidAudioRenderer implements AudioRenderer {
     }
 
     @Override
-    public void stop() {
-        if (enableAudioFx) {
-            // Close our audio effect control session when we're stopping
-            Intent i = new Intent(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION);
-            i.putExtra(AudioEffect.EXTRA_AUDIO_SESSION, track.getAudioSessionId());
-            i.putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.getPackageName());
-            context.sendBroadcast(i);
+    public synchronized void stop() {
+        if (stopping) return;
+        stopping = true;
+        AudioTrack current = track;
+        if (current == null) return;
+
+        // The native stream joins the audio decoder after stop() and before cleanup().
+        // Pausing here wakes a decoder still blocked in AudioTrack.write().
+        try {
+            current.pause();
+        } catch (IllegalStateException e) {
+            LimeLog.warning("Unable to pause AudioTrack during shutdown: " + e);
         }
+        sendAudioEffectSession(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION, current);
     }
 
     @Override
     public void cleanup() {
         if (dualSenseOutput != null) dualSenseOutput.setAudioHapticsEnabled(false);
-        // Immediately drop all pending data
-        track.pause();
-        track.flush();
-
-        track.release();
+        AudioTrack current = track;
+        track = null;
+        if (current == null) return;
+        try {
+            current.flush();
+        } finally {
+            current.release();
+        }
     }
 }

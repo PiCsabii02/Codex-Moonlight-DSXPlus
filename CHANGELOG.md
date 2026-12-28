@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.8 (unreleased)
+## v0.8.1
+
+- Let the video decoder recover when it stops providing input buffers, and keep the frame pacing queue from blocking if the display drains it first.
+- Use a buffered audio path on Android TV and recover when the audio output stops accepting samples or needs to be reopened.
+- Open the stream quick menu on Android TV with Menu/Info, a long press of the remote's OK button, or a long DualSense PS press when Android delivers it as a controller event.
+
+## v0.8
 
 - Added a standalone DualSense input and Bluetooth output test with rumble, stereo HD haptics, and short trigger pulses.
 - Added Save and reconnect to the quick stream settings. It resumes only the current host app.
