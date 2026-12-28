@@ -88,6 +88,18 @@
         style="?android:attr/borderlessButtonStyle" />
 
     <ImageButton
+        android:id="@+id/languageButton"
+        android:layout_width="match_parent"
+        android:layout_height="65dp"
+        android:layout_alignParentTop="true"
+        android:layout_toEndOf="@id/updateButton"
+        android:layout_toStartOf="@+id/manuallyAddPc"
+        android:src="@drawable/ic_app_language"
+        android:contentDescription="@string/title_language_list"
+        android:scaleType="centerInside"
+        style="?android:attr/borderlessButtonStyle" />
+
+    <ImageButton
         android:id="@+id/manuallyAddPc"
         android:layout_width="70dp"
         android:layout_height="65dp"

@@ -151,6 +151,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
         ImageButton addComputerButton = findViewById(R.id.manuallyAddPc);
         ImageButton helpButton = findViewById(R.id.helpButton);
         ImageButton updateButton = findViewById(R.id.updateButton);
+        findViewById(R.id.languageButton).setOnClickListener(v -> UiHelper.showLanguagePicker(this));
 
         settingsButton.setOnClickListener(new OnClickListener() {
             @Override

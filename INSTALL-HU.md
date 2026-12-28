@@ -9,6 +9,8 @@
 
 Az EF-61W projektoron is Androidos APK-ként telepíthető, ha az eszköz engedélyezi a külső forrásból telepítést. Az APK-nak azonos aláírásúnak kell lennie a frissítésekhez; a GitHubon kiadott Moonlight buildet használd.
 
+A kezdőképernyő földgömb ikonjával választhatsz az alapértelmezett **English** és a **Magyar (WIP)** között. Az új feliratok először angolul készülnek. A hiányzó magyar fordításokat az 1.0 kiadáshoz pótoljuk.
+
 ## SimHub és DSX
 
 1. Töltsd le a kiadáshoz csatolt `User.SimHubDsxTriggers.dll` fájlt.

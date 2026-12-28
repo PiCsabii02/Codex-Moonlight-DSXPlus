@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.8.5
+
+- Add a language picker to the PC screen and settings. English is the default, with Hungarian available as a work in progress.
+- Use English resource defaults for the stream quick menu. Keep the existing Hungarian text under its locale.
+
 ## v0.8.4
 
 - Add Start Sunshine and Restart PC to the computer menu, including while Sunshine is offline, using the updated SimHub plugin on the local network.

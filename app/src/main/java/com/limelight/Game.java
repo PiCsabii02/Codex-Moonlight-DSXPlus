@@ -148,12 +148,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             "triggers", "trigger_threshold", "trigger_strength", "rumble_haptics", "audio_haptics",
             "haptic_quality", "gamepad", "stats", "touch_sensitivity"
     };
-    private static final String[] QUICK_MENU_LABELS = {
-            "Elsötétítés", "Streambeállítások", null, "Nagyító", "Zoom szint −/+",
-            "3 ujjas zoom és pásztázás", "Egérkövető zoom", "Trigger rezgés be/ki",
-            "Trigger küszöb", "Trigger erősség", "Rumble to haptics", "Audio-alapú haptics",
-            "Haptika puffer / késés", "Gamepad overlay", "Statisztika és bitráta",
-            "Touchpad egér érzékenysége"
+    private static final int[] QUICK_MENU_LABELS = {
+            R.string.quick_menu_screen_off, R.string.quick_stream_settings_title, R.string.quick_menu_monitor_switch,
+            R.string.quick_menu_magnifier, R.string.quick_menu_zoom_level, R.string.quick_menu_pinch_zoom,
+            R.string.quick_menu_zoom_mouse, R.string.quick_menu_trigger_vibration, R.string.quick_menu_trigger_threshold,
+            R.string.quick_menu_trigger_strength, R.string.quick_menu_rumble_haptics, R.string.quick_menu_audio_haptics,
+            R.string.quick_menu_haptic_buffer, R.string.quick_menu_gamepad, R.string.quick_menu_stats,
+            R.string.quick_menu_touch_sensitivity
     };
     private static final String QUICK_MENU_ORDER_PREF = "quick_menu_order";
     private static final String QUICK_MENU_VISIBLE_PREF = "quick_menu_visible";
@@ -1353,16 +1354,16 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             if (visible.contains(item)) addQuickMenuItem(content, item, prefs);
         }
         Button reorder = new Button(this);
-        reorder.setText("Testreszabás");
+        reorder.setText(R.string.quick_menu_customize);
         reorder.setOnClickListener(v -> { quickMenuDialog.dismiss(); showQuickMenuCustomize(); });
         content.addView(reorder);
         Button arrange = new Button(this);
-        arrange.setText("Menüsorrend módosítása");
+        arrange.setText(R.string.quick_menu_reorder);
         arrange.setOnClickListener(v -> { quickMenuDialog.dismiss(); showQuickMenuOrderEditor(); });
         content.addView(arrange);
 
         quickMenuDialog = new AlertDialog.Builder(this).setCustomTitle(createQuickMenuHeader())
-                .setView(scroll).setNegativeButton("Bezárás", null).create();
+                .setView(scroll).setNegativeButton(R.string.quick_menu_close, null).create();
         quickMenuDialog.setOnKeyListener((dialog, keyCode, event) -> {
             if (keyCode == KeyEvent.KEYCODE_BUTTON_B) {
                 if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) dialog.dismiss();
@@ -1385,7 +1386,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         header.setPaddingRelative(pad, pad / 2, pad, 0);
 
         TextView title = new TextView(this);
-        title.setText("Gyorsmenü");
+        title.setText(R.string.quick_menu_title);
         title.setTextAppearance(this, android.R.style.TextAppearance_Material_Title);
         header.addView(title, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1));
@@ -1479,8 +1480,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private String quickMenuLabel(int index) {
-        return MONITOR_SWITCH_ITEM.equals(QUICK_MENU_ITEMS[index])
-                ? getString(R.string.quick_menu_monitor_switch) : QUICK_MENU_LABELS[index];
+        return getString(QUICK_MENU_LABELS[index]);
     }
 
     private void addQuickMenuItem(LinearLayout content, String item, SharedPreferences prefs) {
@@ -1497,7 +1497,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
             case "stream_settings": {
                 Button button = new Button(this);
-                button.setText("Streambeállítások");
+                button.setText(R.string.quick_stream_settings_title);
                 button.setOnClickListener(v -> {
                     quickMenuDialog.dismiss();
                     new QuickStreamSettings(this, prefs).show(this::showQuickMenu, this::reconnectToCurrentSession);
@@ -1507,14 +1507,14 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
             case "screen": {
                 Button button = new Button(this);
-                button.setText("Képernyő elsötétítése");
+                button.setText(R.string.quick_menu_screen_off);
                 button.setOnClickListener(v -> { quickMenuDialog.dismiss(); activateBlackScreen(); });
                 content.addView(button);
                 break;
             }
             case "magnifier": {
                 CheckBox check = new CheckBox(this);
-                check.setText("Nagyító");
+                check.setText(R.string.quick_menu_magnifier);
                 check.setChecked(magnifierEnabled);
                 check.setOnCheckedChangeListener((b, checked) -> {
                     magnifierEnabled = checked;
@@ -1540,12 +1540,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 break;
             }
             case "pinch_zoom": {
-                CheckBox check = new CheckBox(this); check.setText("3-finger zoom and pan"); check.setChecked(pinchZoomEnabled);
+                CheckBox check = new CheckBox(this); check.setText(R.string.quick_menu_pinch_zoom); check.setChecked(pinchZoomEnabled);
                 check.setOnCheckedChangeListener((b, checked) -> { pinchZoomEnabled = checked; prefs.edit().putBoolean("quick_menu_pinch_zoom", checked).apply(); });
                 content.addView(check); break;
             }
             case "zoom_mouse": {
-                CheckBox check = new CheckBox(this); check.setText("Egérkövető zoom"); check.setChecked(zoomFollowsMouse);
+                CheckBox check = new CheckBox(this); check.setText(R.string.quick_menu_zoom_mouse); check.setChecked(zoomFollowsMouse);
                 check.setOnCheckedChangeListener((b, checked) -> {
                     zoomFollowsMouse = checked;
                     if (checked) {
@@ -1561,7 +1561,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
             case "triggers": {
                 CheckBox check = new CheckBox(this);
-                check.setText("Trigger rezgés");
+                check.setText(R.string.quick_menu_trigger_vibration);
                 check.setChecked(prefs.getBoolean("checkbox_dualsense_trigger_rumble_assist", true));
                 check.setOnCheckedChangeListener((b, checked) -> {
                     prefs.edit().putBoolean("checkbox_dualsense_trigger_rumble_assist", checked).apply();
@@ -1571,35 +1571,36 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 break;
             }
             case "trigger_threshold":
-                addQuickSeekBar(content, "Trigger küszöb", 0, 255,
+                addQuickSeekBar(content, getString(R.string.quick_menu_trigger_threshold), 0, 255,
                         prefs.getInt(PreferenceConfiguration.TRIGGER_RUMBLE_THRESHOLD_PREF_STRING, 48),
                         value -> { prefs.edit().putInt(PreferenceConfiguration.TRIGGER_RUMBLE_THRESHOLD_PREF_STRING, value).apply(); updateTriggerRumbleSettings(prefs); });
                 break;
             case "trigger_strength":
-                addQuickSeekBar(content, "Trigger rezgés erőssége", 1, 100,
+                addQuickSeekBar(content, getString(R.string.quick_menu_trigger_strength), 1, 100,
                         prefs.getInt(PreferenceConfiguration.TRIGGER_RUMBLE_STRENGTH_PREF_STRING, 75),
                         value -> { prefs.edit().putInt(PreferenceConfiguration.TRIGGER_RUMBLE_STRENGTH_PREF_STRING, value).apply(); updateTriggerRumbleSettings(prefs); });
                 break;
             case "rumble_haptics": {
-                CheckBox check = new CheckBox(this); check.setText("Rumble to haptics");
+                CheckBox check = new CheckBox(this); check.setText(R.string.quick_menu_rumble_haptics);
                 check.setChecked(prefs.getBoolean("checkbox_dualsense_rumble_to_haptics", false));
                 check.setOnCheckedChangeListener((b, checked) -> { prefs.edit().putBoolean("checkbox_dualsense_rumble_to_haptics", checked).apply(); updateAudioHapticSettings(prefs); });
                 content.addView(check); break;
             }
             case "audio_haptics": {
-                CheckBox check = new CheckBox(this); check.setText("Audio-based haptics");
+                CheckBox check = new CheckBox(this); check.setText(R.string.quick_menu_audio_haptics);
                 check.setChecked(prefs.getBoolean("checkbox_dualsense_audio_haptics", true));
                 check.setOnCheckedChangeListener((b, checked) -> { prefs.edit().putBoolean("checkbox_dualsense_audio_haptics", checked).apply(); updateAudioHapticSettings(prefs); });
                 content.addView(check); break;
             }
             case "haptic_quality": {
                 content.addView(new TextView(this) {{
-                    setText("Buffer / késés beállítása. Az automata mód a lejátszási torlódáshoz igazítja a haptika pufferét.");
+                    setText(R.string.quick_menu_haptic_buffer_description);
                     setPadding(0, 0, 0, 8);
                 }});
                 android.widget.RadioGroup modes = new android.widget.RadioGroup(this);
                 modes.setOrientation(android.widget.RadioGroup.VERTICAL);
-                String[] labels = {"Automatikus", "Sima (nagyobb puffer)", "Kiegyensúlyozott", "Kis késleltetés (kimaradás lehet)"};
+                int[] labels = {R.string.quick_menu_haptic_auto, R.string.quick_menu_haptic_smooth,
+                        R.string.quick_menu_haptic_balanced, R.string.quick_menu_haptic_low_latency};
                 int selected = Math.max(0, Math.min(3, prefs.getInt(HAPTIC_BUFFERING_MODE_PREF, 0)));
                 for (int i = 0; i < labels.length; i++) {
                     android.widget.RadioButton button = new android.widget.RadioButton(this);
@@ -1619,7 +1620,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
             case "gamepad": {
                 CheckBox check = new CheckBox(this);
-                check.setText("Gamepad overlay");
+                check.setText(R.string.quick_menu_gamepad);
                 check.setChecked(gamepadOverlayEnabled);
                 check.setOnCheckedChangeListener((b, checked) -> {
                     gamepadOverlayEnabled = checked;
@@ -1639,7 +1640,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
             case "stats": {
                 CheckBox check = new CheckBox(this);
-                check.setText("Statisztika és bitráta");
+                check.setText(R.string.quick_menu_stats);
                 check.setChecked(statsOverlayEnabled);
                 check.setOnCheckedChangeListener((b, checked) -> {
                     statsOverlayEnabled = checked;
@@ -1651,13 +1652,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 break;
             }
             case "touch_sensitivity":
-                addQuickSeekBar(content, "Touchpad egér érzékenysége", 25, 200,
+                addQuickSeekBar(content, getString(R.string.quick_menu_touch_sensitivity), 25, 200,
                         Math.round(touchpadMouseSensitivity * 100), value -> {
                             touchpadMouseSensitivity = value / 100.0f;
                             prefs.edit().putInt("quick_menu_touch_sensitivity", value).apply();
                         });
                 TextView hint = new TextView(this);
-                hint.setText("LT nyomva lassít, RT nyomva gyorsít.");
+                hint.setText(R.string.quick_menu_touch_sensitivity_hint);
                 content.addView(hint);
                 break;
         }
@@ -1709,7 +1710,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         list.setOrientation(LinearLayout.VERTICAL);
         ScrollView scroll = new ScrollView(this); scroll.addView(list);
         CheckBox floatingKeyboard = new CheckBox(this);
-        floatingKeyboard.setText("Billentyűzetgomb a képernyő jobb felső sarkában");
+        floatingKeyboard.setText(R.string.quick_menu_floating_keyboard);
         floatingKeyboard.setChecked(prefs.getBoolean(FLOATING_KEYBOARD_PREF, false));
         list.addView(floatingKeyboard);
         for (int i = 0; i < QUICK_MENU_ITEMS.length; i++) {
@@ -1720,16 +1721,16 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             check.setOnCheckedChangeListener((button, checked) -> { if (checked) visible.add(key); else visible.remove(key); });
             list.addView(check);
         }
-        new AlertDialog.Builder(this).setTitle("Gyorsmenü testreszabása")
+        new AlertDialog.Builder(this).setTitle(R.string.quick_menu_customize_title)
                 .setView(scroll)
-                .setPositiveButton("Mentés", (dialog, which) -> {
+                .setPositiveButton(R.string.quick_stream_settings_save, (dialog, which) -> {
                     prefs.edit().putString(QUICK_MENU_VISIBLE_PREF, android.text.TextUtils.join(",", visible))
                             .putString(QUICK_MENU_ORDER_PREF, android.text.TextUtils.join(",", getQuickMenuOrder(prefs)))
                             .putBoolean(FLOATING_KEYBOARD_PREF, floatingKeyboard.isChecked()).apply();
                     updateFloatingKeyboardVisibility();
                     showQuickMenu();
                 })
-                .setNegativeButton("Mégse", (dialog, which) -> showQuickMenu()).show();
+                .setNegativeButton(android.R.string.cancel, (dialog, which) -> showQuickMenu()).show();
     }
 
     private float maxZoomLevel() {
@@ -1887,7 +1888,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             int index = java.util.Arrays.asList(QUICK_MENU_ITEMS).indexOf(order.get(i));
             currentLabels[i] = index >= 0 ? quickMenuLabel(index) : order.get(i);
         }
-        new AlertDialog.Builder(this).setTitle("Menüsorrend — jelölj ki egy sort")
+        new AlertDialog.Builder(this).setTitle(R.string.quick_menu_reorder_title)
                 .setSingleChoiceItems(currentLabels, 0, (dialog, which) -> selected[0] = which)
                 .setPositiveButton("Fel", (dialog, which) -> {
                     int i = selected[0]; if (i > 0) java.util.Collections.swap(order, i, i - 1);
@@ -1896,7 +1897,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 .setNeutralButton("Le", (dialog, which) -> {
                     int i = selected[0]; if (i < order.size() - 1) java.util.Collections.swap(order, i, i + 1);
                     prefs.edit().putString(QUICK_MENU_ORDER_PREF, android.text.TextUtils.join(",", order)).apply(); showQuickMenu();
-                }).setNegativeButton("Kész", null).show();
+                }).setNegativeButton(R.string.quick_menu_done, null).show();
     }
 
     private void activateBlackScreen() {
@@ -3680,8 +3681,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     private void refreshPerformanceOverlayText() {
         if (performanceOverlayView == null || prefConfig == null) return;
-        String header = String.format(java.util.Locale.US, "Fogadott adat: %.1f Mbps  |  cél: %.1f Mbps\n",
-                liveReceiveMbps, prefConfig.bitrate / 1000.0f);
+        String header = getString(R.string.quick_menu_bitrate_stats, liveReceiveMbps, prefConfig.bitrate / 1000.0f);
         performanceOverlayView.setText(header + decoderPerformanceText);
     }
 

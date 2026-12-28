@@ -8,16 +8,19 @@ import android.app.LocaleManager;
 import android.app.UiModeManager;
 import android.content.Context;
 import android.content.DialogInterface;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.os.Build;
 import android.os.LocaleList;
+import android.preference.PreferenceManager;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 
 import com.limelight.Game;
+import com.limelight.PcView;
 import com.limelight.R;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.preferences.PreferenceConfiguration;
@@ -28,6 +31,7 @@ public class UiHelper {
 
     private static final int TV_VERTICAL_PADDING_DP = 15;
     private static final int TV_HORIZONTAL_PADDING_DP = 15;
+    private static final String APP_LANGUAGE_PREF = "list_languages";
 
     private static void setGameModeStatus(Context context, boolean streaming, boolean interruptible) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -68,34 +72,71 @@ public class UiHelper {
         setGameModeStatus(context, false, false);
     }
 
-    public static void setLocale(Activity activity)
-    {
-        String locale = PreferenceConfiguration.readPreferences(activity).language;
-        if (!locale.equals(PreferenceConfiguration.DEFAULT_LANGUAGE)) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                // On Android 13, migrate this non-default language setting into the OS native API
-                LocaleManager localeManager = activity.getSystemService(LocaleManager.class);
-                localeManager.setApplicationLocales(LocaleList.forLanguageTags(locale));
-                PreferenceConfiguration.completeLanguagePreferenceMigration(activity);
-            }
-            else {
-                Configuration config = new Configuration(activity.getResources().getConfiguration());
+    private static String normalizeAppLanguage(String tag) {
+        return tag.equalsIgnoreCase("hu") || tag.toLowerCase(Locale.ROOT).startsWith("hu-") ? "hu" : "en";
+    }
 
-                // Some locales include both language and country which must be separated
-                // before calling the Locale constructor.
-                if (locale.contains("-"))
-                {
-                    config.locale = new Locale(locale.substring(0, locale.indexOf('-')),
-                            locale.substring(locale.indexOf('-') + 1));
-                }
-                else
-                {
-                    config.locale = new Locale(locale);
-                }
+    private static String languageTags(String language) {
+        return language.equals("hu") ? "hu,en" : "en";
+    }
 
-                activity.getResources().updateConfiguration(config, activity.getResources().getDisplayMetrics());
+    private static String getAppLanguage(Activity activity) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            LocaleManager manager = activity.getSystemService(LocaleManager.class);
+            if (manager != null && !manager.getApplicationLocales().isEmpty()) {
+                return normalizeAppLanguage(manager.getApplicationLocales().get(0).toLanguageTag());
             }
         }
+        return normalizeAppLanguage(PreferenceManager.getDefaultSharedPreferences(activity)
+                .getString(APP_LANGUAGE_PREF, "en"));
+    }
+
+    public static void setLocale(Activity activity) {
+        String language = getAppLanguage(activity);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            LocaleManager manager = activity.getSystemService(LocaleManager.class);
+            if (manager != null) {
+                LocaleList target = LocaleList.forLanguageTags(languageTags(language));
+                if (!target.equals(manager.getApplicationLocales())) manager.setApplicationLocales(target);
+                SharedPreferences preferences = PreferenceManager.getDefaultSharedPreferences(activity);
+                if (preferences.contains(APP_LANGUAGE_PREF)) preferences.edit().remove(APP_LANGUAGE_PREF).apply();
+                return;
+            }
+        }
+
+        Configuration config = new Configuration(activity.getResources().getConfiguration());
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            config.setLocales(LocaleList.forLanguageTags(languageTags(language)));
+        } else {
+            config.setLocale(Locale.forLanguageTag(language));
+        }
+        activity.getResources().updateConfiguration(config, activity.getResources().getDisplayMetrics());
+    }
+
+    public static void showLanguagePicker(Activity activity) {
+        String[] languages = activity.getResources().getStringArray(R.array.language_values);
+        String current = getAppLanguage(activity);
+        int selected = java.util.Arrays.asList(languages).indexOf(current);
+        new AlertDialog.Builder(activity).setTitle(R.string.title_language_list)
+                .setSingleChoiceItems(R.array.language_names, selected, (dialog, index) -> {
+                    dialog.dismiss();
+                    String language = languages[index];
+                    if (language.equals(current)) return;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        LocaleManager manager = activity.getSystemService(LocaleManager.class);
+                        if (manager != null) {
+                            manager.setApplicationLocales(LocaleList.forLanguageTags(languageTags(language)));
+                            return;
+                        }
+                    }
+                    PreferenceManager.getDefaultSharedPreferences(activity).edit()
+                            .putString(APP_LANGUAGE_PREF, language).apply();
+                    Intent home = new Intent(activity, PcView.class)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                    activity.startActivity(home);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     public static void applyStatusBarPadding(View view) {
