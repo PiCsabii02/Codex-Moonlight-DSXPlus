@@ -328,6 +328,10 @@
     <string name="title_dualsense_test">DualSense test</string>
     <string name="summary_dualsense_test">Check controller input and Bluetooth output without starting a stream.</string>
     <string name="dualsense_test_intro">Connect one DualSense over Bluetooth. Hold the selected trigger to feel its test pulse.</string>
+    <string name="dualsense_test_battery_unavailable">DualSense battery: Android reports no level</string>
+    <string name="dualsense_test_battery_level">DualSense %1$d battery: %2$d%%</string>
+    <string name="dualsense_test_no_pointer">Move the touchpad to check whether Android reports pointer input.</string>
+    <string name="dualsense_test_last_pointer">Pointer: %1$s (source 0x%2$x)</string>
     <string name="dualsense_test_grant_permission">Allow nearby devices</string>
     <string name="dualsense_test_permission_needed">Nearby devices permission is needed for Bluetooth output.</string>
     <string name="dualsense_test_stream_active">Disconnect the active stream before testing Bluetooth output.</string>
@@ -346,7 +350,7 @@
     <string name="dualsense_test_running">Test in progress…</string>
     <string name="dualsense_test_submitted">Test sent to Bluetooth. Check whether you felt it.</string>
     <string name="dualsense_test_rejected">The output test could not be completed. Check the controller connection.</string>
-    <string name="dualsense_test_no_buttons">Press a DualSense button to see its Android key code.</string>
+    <string name="dualsense_test_no_buttons">Press a controller or remote button to see its Android key code.</string>
     <string name="dualsense_test_last_button">Last button: %1$s</string>
     <string name="dualsense_test_no_axes">Move the sticks or press the triggers to see their values.</string>
     <string name="dualsense_test_axes">Left: %1$.2f / %2$.2f · Right: %3$.2f / %4$.2f · L2: %5$.2f · R2: %6$.2f</string>

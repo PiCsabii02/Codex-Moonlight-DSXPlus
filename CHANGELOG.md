@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.8.2
+
+- Use Android's regular pointer events on Android TV when the gamepad touchpad is set to control the host mouse.
+- Add long-press shortcuts for the DualSense Create button and TV remotes that send Enter or Back.
+- Show Android-reported DualSense battery levels and received pointer and key events in the diagnostics screen.
+- Prime the Bluetooth HD haptics stream before the left or right actuator test starts.
+
 ## v0.8.1
 
 - Let the video decoder recover when it stops providing input buffers, and keep the frame pacing queue from blocking if the display drains it first.

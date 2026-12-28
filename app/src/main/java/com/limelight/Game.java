@@ -137,6 +137,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private static final long QUICK_MENU_HOLD_MS = 650;
     private AlertDialog quickMenuDialog;
     private KeyEvent quickMenuKeyDown;
+    private final int[] streamWindowLocation = new int[2];
     private static final String FLOATING_KEYBOARD_PREF = "quick_menu_floating_keyboard";
     private static final String MONITOR_SWITCH_ITEM = "monitor_switch";
     private static final int SUNSHINE_MONITOR_COUNT = 12;
@@ -379,7 +380,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         performanceOverlayView = findViewById(R.id.performanceOverlay);
 
-        inputCaptureProvider = InputCaptureManager.getInputCaptureProvider(this, this);
+        inputCaptureProvider = InputCaptureManager.getInputCaptureProvider(this, this,
+                isTelevisionMode() && prefConfig.gamepadTouchpadAsMouse);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             streamView.setOnCapturedPointerListener(new View.OnCapturedPointerListener() {
@@ -2071,25 +2073,33 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         return (byte) modifierFlags;
     }
 
+    private boolean isTelevisionMode() {
+        return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK) ==
+                Configuration.UI_MODE_TYPE_TELEVISION ||
+                getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+                getPackageManager().hasSystemFeature(PackageManager.FEATURE_TELEVISION);
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int key = event.getKeyCode();
-        if (!connected || blackScreenActive || (key != KeyEvent.KEYCODE_MENU && key != KeyEvent.KEYCODE_INFO &&
-                key != KeyEvent.KEYCODE_DPAD_CENTER && key != KeyEvent.KEYCODE_BUTTON_MODE)) {
+        boolean confirmKey = key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER ||
+                key == KeyEvent.KEYCODE_NUMPAD_ENTER;
+        if (!connected || blackScreenActive || (!confirmKey && key != KeyEvent.KEYCODE_MENU &&
+                key != KeyEvent.KEYCODE_INFO && key != KeyEvent.KEYCODE_BACK &&
+                key != KeyEvent.KEYCODE_BUTTON_MODE && key != KeyEvent.KEYCODE_BUTTON_SELECT)) {
             return super.dispatchKeyEvent(event);
         }
         InputDevice device = event.getDevice();
         boolean dualSense = DualSenseBluetoothOutput.isDualSenseInput(device);
-        boolean controller = dualSense || event.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
-                (device != null && device.supportsSource(InputDevice.SOURCE_JOYSTICK));
-        boolean remoteShortcut = !controller && (key == KeyEvent.KEYCODE_MENU || key == KeyEvent.KEYCODE_INFO);
-        boolean holdShortcut = (!controller && key == KeyEvent.KEYCODE_DPAD_CENTER) ||
-                (key == KeyEvent.KEYCODE_BUTTON_MODE && dualSense);
-        if ((!remoteShortcut && !holdShortcut) ||
-                ((getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK) !=
-                        Configuration.UI_MODE_TYPE_TELEVISION &&
-                        !getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK) &&
-                        !getPackageManager().hasSystemFeature(PackageManager.FEATURE_TELEVISION))) {
+        boolean remote = !dualSense && !event.isFromSource(InputDevice.SOURCE_MOUSE) &&
+                !event.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE) && (device == null ||
+                (!device.supportsSource(InputDevice.SOURCE_JOYSTICK) &&
+                        device.getKeyboardType() != InputDevice.KEYBOARD_TYPE_ALPHABETIC));
+        boolean remoteShortcut = remote && (key == KeyEvent.KEYCODE_MENU || key == KeyEvent.KEYCODE_INFO);
+        boolean holdShortcut = (remote && (confirmKey || key == KeyEvent.KEYCODE_BACK)) ||
+                (dualSense && (key == KeyEvent.KEYCODE_BUTTON_MODE || key == KeyEvent.KEYCODE_BUTTON_SELECT));
+        if ((!remoteShortcut && !holdShortcut) || !isTelevisionMode()) {
             return super.dispatchKeyEvent(event);
         }
 
@@ -2110,8 +2120,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             return true;
         }
 
-        // The short press still belongs to the stream. Send both events together, so
-        // a long press never leaks a gamepad PS or remote OK press to the host.
+        // The short press still belongs to the stream. Keep both events together so
+        // a long press only opens the local menu.
         super.dispatchKeyEvent(down);
         return super.dispatchKeyEvent(event);
     }
@@ -2692,7 +2702,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     // If our host supports pen events, send it directly
                     return true;
                 }
-                else if (view != null) {
+                else if (event.getPointerCount() > 0) {
                     // Otherwise send absolute position based on the view for SOURCE_CLASS_POINTER
                     updateMousePosition(view, event);
                 }
@@ -2954,11 +2964,17 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             eventX = event.getX(0);
             eventY = event.getY(0);
         }
-        else {
+        else if (touchedView != null) {
             // For the containing background view, we must subtract the origin
             // of the StreamView to get video-relative coordinates.
             eventX = (event.getX(0) - streamLeftInParent()) / streamView.getScaleX();
             eventY = (event.getY(0) - streamTopInParent()) / streamView.getScaleY();
+        }
+        else {
+            // Activity-level pointer events are relative to the window, not the stream view.
+            streamView.getLocationInWindow(streamWindowLocation);
+            eventX = (event.getX(0) - streamWindowLocation[0]) / streamView.getScaleX();
+            eventY = (event.getY(0) - streamWindowLocation[1]) / streamView.getScaleY();
         }
 
         if (event.getPointerCount() == 1 && event.getActionIndex() == 0 &&

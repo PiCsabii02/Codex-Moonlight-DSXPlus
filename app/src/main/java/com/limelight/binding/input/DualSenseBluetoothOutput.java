@@ -194,15 +194,19 @@ public final class DualSenseBluetoothOutput {
                 // One 93.75 Hz cycle per packet, on the selected actuator only.
                 wave[2 * i + channel] = (byte) Math.round(32 * Math.sin(2 * Math.PI * i / 32));
             }
-            long deadline = android.os.SystemClock.elapsedRealtime() + 260;
+            // Give the controller time to switch its haptic route before the test pulse.
+            byte[] silence = new byte[64];
+            long signalStart = android.os.SystemClock.elapsedRealtime() + 45;
+            long deadline = signalStart + 260;
             testTimer = pulseTimer.scheduleWithFixedDelay(() -> {
                 synchronized (DualSenseBluetoothOutput.this) {
                     if (generation != testGeneration) return;
+                    long now = android.os.SystemClock.elapsedRealtime();
                     if (STREAM_OUTPUTS.get() != 0) {
                         finishTestLocked(false);
-                    } else if (android.os.SystemClock.elapsedRealtime() >= deadline) {
+                    } else if (now >= deadline) {
                         finishTestLocked(true);
-                    } else if (!sendAudioHapticsFrameLocked(wave)) {
+                    } else if (!sendAudioHapticsFrameLocked(now < signalStart ? silence : wave)) {
                         finishTestLocked(false);
                     }
                 }

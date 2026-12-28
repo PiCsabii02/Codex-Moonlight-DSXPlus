@@ -267,6 +267,10 @@
     <string name="title_dualsense_test">DualSense teszt</string>
     <string name="summary_dualsense_test">Ellenőrizd a kontroller bemenetét és a Bluetooth-kimenetet stream indítása nélkül.</string>
     <string name="dualsense_test_intro">Csatlakoztass egy DualSense kontrollert Bluetooth-on. A tesztimpulzushoz tartsd lenyomva a kiválasztott ravaszt.</string>
+    <string name="dualsense_test_battery_unavailable">DualSense akkumulátor: az Android nem közöl töltöttséget</string>
+    <string name="dualsense_test_battery_level">%1$d. DualSense töltöttsége: %2$d%%</string>
+    <string name="dualsense_test_no_pointer">Mozgasd az érintőpadot annak ellenőrzéséhez, hogy az Android küld-e egérjelet.</string>
+    <string name="dualsense_test_last_pointer">Mutató: %1$s (forrás 0x%2$x)</string>
     <string name="dualsense_test_grant_permission">Közeli eszközök engedélyezése</string>
     <string name="dualsense_test_permission_needed">A Bluetooth-kimenethez engedélyezd a közeli eszközök hozzáférését.</string>
     <string name="dualsense_test_stream_active">A Bluetooth-kimenet teszteléséhez előbb válaszd le az aktív streamet.</string>
@@ -285,7 +289,7 @@
     <string name="dualsense_test_running">Teszt folyamatban…</string>
     <string name="dualsense_test_submitted">A Bluetooth-kimenet megkapta a tesztet. Ellenőrizd, hogy érezted-e.</string>
     <string name="dualsense_test_rejected">A kimeneti teszt nem futott végig. Ellenőrizd a kontrollerkapcsolatot.</string>
-    <string name="dualsense_test_no_buttons">Nyomj meg egy DualSense gombot az Android gombkód megjelenítéséhez.</string>
+    <string name="dualsense_test_no_buttons">Nyomj meg egy kontroller- vagy távirányítógombot az Android gombkód megjelenítéséhez.</string>
     <string name="dualsense_test_last_button">Utolsó gomb: %1$s</string>
     <string name="dualsense_test_no_axes">Mozgasd a karokat vagy nyomd meg a ravaszokat az értékek megjelenítéséhez.</string>
     <string name="dualsense_test_axes">Bal kar: %1$.2f / %2$.2f · Jobb kar: %3$.2f / %4$.2f · L2: %5$.2f · R2: %6$.2f</string>

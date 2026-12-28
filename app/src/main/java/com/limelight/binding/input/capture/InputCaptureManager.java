@@ -9,7 +9,14 @@ import com.limelight.binding.input.evdev.EvdevCaptureProviderShim;
 import com.limelight.binding.input.evdev.EvdevListener;
 
 public class InputCaptureManager {
-    public static InputCaptureProvider getInputCaptureProvider(Activity activity, EvdevListener rootListener) {
+    public static InputCaptureProvider getInputCaptureProvider(Activity activity, EvdevListener rootListener,
+                                                               boolean useTvTouchpadCompatibility) {
+        if (useTvTouchpadCompatibility && AndroidPointerIconCaptureProvider.isCaptureProviderSupported()) {
+            // Some TVs supply the controller touchpad as a normal Android mouse. Leave
+            // native capture off so the TV keeps delivering that pointer stream.
+            LimeLog.info("Using Android TV gamepad touchpad compatibility mode");
+            return new AndroidPointerIconCaptureProvider(activity, activity.findViewById(R.id.surfaceView));
+        }
         if (AndroidNativePointerCaptureProvider.isCaptureProviderSupported()) {
             LimeLog.info("Using Android O+ native mouse capture");
             return new AndroidNativePointerCaptureProvider(activity, activity.findViewById(R.id.surfaceView));
