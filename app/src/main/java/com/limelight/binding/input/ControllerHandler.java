@@ -2348,6 +2348,18 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             keyCode = handleFlipFaceButtons(keyCode);
         }
 
+        if (isOptionsButton(keyCode) && context.quickMenuOptionsDown != null) {
+            KeyEvent down = context.quickMenuOptionsDown;
+            context.quickMenuOptionsDown = null;
+            if (event.isCanceled() || event.getDownTime() != down.getDownTime()) return true;
+            if (event.getEventTime() - down.getEventTime() >= START_DOWN_TIME_MOUSE_MODE_MS) {
+                gestures.openQuickMenuFromController();
+                return true;
+            }
+            // Replay a normal Options press only once we know it was short.
+            handleButtonDown(down, false);
+        }
+
         // If the button hasn't been down long enough, sleep for a bit before sending the up event
         // This allows "instant" button presses (like OUYA's virtual menu button) to work. This
         // path should not be triggered during normal usage.
@@ -2570,7 +2582,15 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         return true;
     }
 
+    private static boolean isOptionsButton(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_BUTTON_START || keyCode == KeyEvent.KEYCODE_MENU;
+    }
+
     public boolean handleButtonDown(KeyEvent event) {
+        return handleButtonDown(event, true);
+    }
+
+    private boolean handleButtonDown(KeyEvent event, boolean allowMenuShortcut) {
         InputDeviceContext context = getContextForEvent(event);
         if (context == null) {
             return true;
@@ -2583,6 +2603,11 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
         if (prefConfig.flipFaceButtons) {
             keyCode = handleFlipFaceButtons(keyCode);
+        }
+
+        if (allowMenuShortcut && isOptionsButton(keyCode) && gestures.useOptionsForQuickMenu(event.getDevice())) {
+            if (event.getRepeatCount() == 0) context.quickMenuOptionsDown = event;
+            return true;
         }
 
         switch (keyCode) {
@@ -3015,6 +3040,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         public long lastRbUpTime = 0;
 
         public long startDownTime = 0;
+        private KeyEvent quickMenuOptionsDown;
 
         public final Runnable batteryStateUpdateRunnable = new Runnable() {
             @Override

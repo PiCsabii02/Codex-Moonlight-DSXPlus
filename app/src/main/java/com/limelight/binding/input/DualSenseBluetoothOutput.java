@@ -46,6 +46,7 @@ public final class DualSenseBluetoothOutput {
     private boolean profileRequested;
     private TestResult testResult = TestResult.IDLE;
     private ScheduledFuture<?> testTimer;
+    private BluetoothDevice testHdRouteTarget;
     private int testGeneration;
 
     private final Context context;
@@ -155,6 +156,21 @@ public final class DualSenseBluetoothOutput {
                 (device.getProductId() == 0x0ce6 || device.getProductId() == 0x0df2);
     }
 
+    public static boolean isDualSensePointer(InputDevice device) {
+        if (isDualSenseInput(device)) return true;
+        if (device != null) {
+            String name = device.getName().toLowerCase(Locale.ROOT);
+            if (name.contains("dualsense")) return true;
+            if (!device.isVirtual() && !name.contains("wireless controller")) return false;
+        }
+
+        // Some TV builds expose the touchpad through a separate generic or virtual mouse node.
+        for (int id : InputDevice.getDeviceIds()) {
+            if (isDualSenseInput(InputDevice.getDevice(id))) return true;
+        }
+        return false;
+    }
+
     public synchronized TestConnection getTestConnection() {
         if (STREAM_OUTPUTS.get() != 0) return TestConnection.STREAM_ACTIVE;
         if (adapter == null) return TestConnection.BLUETOOTH_UNAVAILABLE;
@@ -176,17 +192,25 @@ public final class DualSenseBluetoothOutput {
 
     public synchronized void playTest(TestEffect effect) {
         if (!diagnosticOnly || getTestConnection() != TestConnection.READY) return;
-        stopTestLocked();
+        boolean hdHaptics = isHdTest(effect);
+        stopTestLocked(hdHaptics);
+        if (controller == null) {
+            testResult = TestResult.REJECTED;
+            return;
+        }
         testTarget = controller;
         testEffect = effect;
         testResult = TestResult.RUNNING;
         int generation = testGeneration;
 
-        if (effect == TestEffect.HAPTICS_LEFT || effect == TestEffect.HAPTICS_RIGHT) {
+        if (hdHaptics) {
             audioHapticsEnabled = true;
-            if (!sendReportLocked(false)) {
-                finishTestLocked(false);
-                return;
+            if (!testTarget.equals(testHdRouteTarget)) {
+                if (!sendReportLocked(false)) {
+                    finishTestLocked(false);
+                    return;
+                }
+                testHdRouteTarget = testTarget;
             }
             int channel = effect == TestEffect.HAPTICS_LEFT ? 0 : 1;
             byte[] wave = new byte[64];
@@ -198,7 +222,7 @@ public final class DualSenseBluetoothOutput {
             byte[] silence = new byte[64];
             long signalStart = android.os.SystemClock.elapsedRealtime() + 45;
             long deadline = signalStart + 260;
-            testTimer = pulseTimer.scheduleWithFixedDelay(() -> {
+            testTimer = pulseTimer.scheduleAtFixedRate(() -> {
                 synchronized (DualSenseBluetoothOutput.this) {
                     if (generation != testGeneration) return;
                     long now = android.os.SystemClock.elapsedRealtime();
@@ -210,7 +234,7 @@ public final class DualSenseBluetoothOutput {
                         finishTestLocked(false);
                     }
                 }
-            }, 0, 11, TimeUnit.MILLISECONDS);
+            }, 0, 10_666_667L, TimeUnit.NANOSECONDS);
             return;
         }
 
@@ -235,20 +259,32 @@ public final class DualSenseBluetoothOutput {
     }
 
     private void finishTestLocked(boolean submitted) {
-        boolean cleared = stopTestLocked();
+        boolean cleared = stopTestLocked(submitted && isHdTest(testEffect));
         testResult = submitted && cleared ? TestResult.SUBMITTED : TestResult.REJECTED;
     }
 
-    private boolean stopTestLocked() {
+    private static boolean isHdTest(TestEffect effect) {
+        return effect == TestEffect.HAPTICS_LEFT || effect == TestEffect.HAPTICS_RIGHT;
+    }
+
+    private boolean stopTestLocked(boolean keepHdRoute) {
         testGeneration++;
         if (testTimer != null) {
             testTimer.cancel(false);
             testTimer = null;
         }
-        if (testEffect == null) return true;
+        if (testEffect == null && (!audioHapticsEnabled || keepHdRoute)) return true;
 
         boolean audioCleared = !audioHapticsEnabled || sendAudioHapticsFrameLocked(new byte[64]);
+        if (audioHapticsEnabled && keepHdRoute && audioCleared) {
+            // Leave HD routing armed between pulses. Switching back to normal rumble
+            // after every pulse can leave the next short test playing into a changing route.
+            testTarget = null;
+            testEffect = null;
+            return true;
+        }
         audioHapticsEnabled = false;
+        testHdRouteTarget = null;
         gameLowRumble = gameHighRumble = 0;
         nativeLeft = offBlock();
         nativeRight = offBlock();
@@ -451,7 +487,7 @@ public final class DualSenseBluetoothOutput {
     public synchronized void shutdown() {
         if (closed) return;
         if (diagnosticOnly) {
-            stopTestLocked();
+            stopTestLocked(false);
         } else {
             if (assistPulseExpiry != null) assistPulseExpiry.cancel(false);
             clearRemoteState();

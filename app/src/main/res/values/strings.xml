@@ -319,6 +319,9 @@
     <string name="quick_stream_settings_next_connection">Changes apply the next time you connect to the stream.</string>
     <string name="quick_stream_settings_bitrate" translatable="false">%1$s: %2$.1f %3$s</string>
     <string name="quick_menu_monitor_switch">Switch Sunshine monitor</string>
+    <string name="quick_menu_dualsense_touchpad_mouse">DualSense touchpad controls the mouse</string>
+    <string name="dualsense_touchpad_mouse_on">DualSense touchpad mouse: on</string>
+    <string name="dualsense_touchpad_mouse_off">DualSense touchpad mouse: off</string>
     <string name="quick_menu_monitor_number">Monitor %1$d</string>
     <string name="title_fast_decode">Experimental Snapdragon fast decoding</string>
     <string name="summary_fast_decode">Try Qualcomm low-latency decoder options on the next connection. May increase power use.</string>

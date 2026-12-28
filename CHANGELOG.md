@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.8.3
+
+- Open the TV quick menu from the normalized DualSense Options long press. Short Options presses still reach the host.
+- Toggle DualSense touchpad mouse input in the TV quick menu or by holding Mute when Android delivers the button to Moonlight.
+- Keep the HD haptic route active between diagnostic pulses, and return to normal output when another test starts or diagnostics closes.
+
 ## v0.8.2
 
 - Use Android's regular pointer events on Android TV when the gamepad touchpad is set to control the host mouse.

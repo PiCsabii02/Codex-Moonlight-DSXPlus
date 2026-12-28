@@ -137,6 +137,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private static final long QUICK_MENU_HOLD_MS = 650;
     private AlertDialog quickMenuDialog;
     private KeyEvent quickMenuKeyDown;
+    private boolean dualSenseTouchpadMouseSuppressed;
+    private boolean lastPointerWasDualSense;
     private final int[] streamWindowLocation = new int[2];
     private static final String FLOATING_KEYBOARD_PREF = "quick_menu_floating_keyboard";
     private static final String MONITOR_SWITCH_ITEM = "monitor_switch";
@@ -1325,6 +1327,14 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         ScrollView scroll = new ScrollView(this);
         scroll.addView(content);
 
+        if (isTelevisionMode()) {
+            CheckBox touchpadMouse = new CheckBox(this);
+            touchpadMouse.setText(R.string.quick_menu_dualsense_touchpad_mouse);
+            touchpadMouse.setChecked(prefConfig.gamepadTouchpadAsMouse);
+            touchpadMouse.setOnCheckedChangeListener((button, checked) -> setDualSenseTouchpadMouseEnabled(checked));
+            content.addView(touchpadMouse);
+        }
+
         java.util.Set<String> visible = getVisibleQuickMenuItems(prefs);
         java.util.List<String> order = getQuickMenuOrder(prefs);
         java.util.List<String> previousOrder = java.util.Arrays.asList(
@@ -2081,17 +2091,54 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     @Override
+    public boolean useOptionsForQuickMenu(InputDevice device) {
+        return connected && isTelevisionMode() && DualSenseBluetoothOutput.isDualSenseInput(device);
+    }
+
+    @Override
+    public void openQuickMenuFromController() {
+        if (!connected || isFinishing() || isDestroyed()) return;
+        if (blackScreenActive) restoreFromBlackScreen();
+        if (quickMenuDialog == null || !quickMenuDialog.isShowing()) showQuickMenu();
+    }
+
+    private void setDualSenseTouchpadMouseEnabled(boolean enabled) {
+        prefConfig.gamepadTouchpadAsMouse = enabled;
+        dualSenseTouchpadMouseSuppressed = !enabled;
+        if (!enabled && lastPointerWasDualSense) {
+            if ((lastButtonState & MotionEvent.BUTTON_PRIMARY) != 0) {
+                conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_LEFT);
+            }
+            if ((lastButtonState & MotionEvent.BUTTON_SECONDARY) != 0) {
+                conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_RIGHT);
+            }
+            if ((lastButtonState & MotionEvent.BUTTON_TERTIARY) != 0) {
+                conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_MIDDLE);
+            }
+            if (prefConfig.mouseNavButtons && (lastButtonState & MotionEvent.BUTTON_BACK) != 0) {
+                conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_X1);
+            }
+            if (prefConfig.mouseNavButtons && (lastButtonState & MotionEvent.BUTTON_FORWARD) != 0) {
+                conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_X2);
+            }
+            lastButtonState = 0;
+        }
+    }
+
+    @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int key = event.getKeyCode();
+        boolean muteKey = key == KeyEvent.KEYCODE_MUTE || key == KeyEvent.KEYCODE_VOLUME_MUTE;
         boolean confirmKey = key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER ||
                 key == KeyEvent.KEYCODE_NUMPAD_ENTER;
         if (!connected || blackScreenActive || (!confirmKey && key != KeyEvent.KEYCODE_MENU &&
                 key != KeyEvent.KEYCODE_INFO && key != KeyEvent.KEYCODE_BACK &&
-                key != KeyEvent.KEYCODE_BUTTON_MODE && key != KeyEvent.KEYCODE_BUTTON_SELECT)) {
+                key != KeyEvent.KEYCODE_BUTTON_MODE && key != KeyEvent.KEYCODE_BUTTON_SELECT && !muteKey)) {
             return super.dispatchKeyEvent(event);
         }
         InputDevice device = event.getDevice();
         boolean dualSense = DualSenseBluetoothOutput.isDualSenseInput(device);
+        boolean muteShortcut = muteKey && dualSense;
         boolean remote = !dualSense && !event.isFromSource(InputDevice.SOURCE_MOUSE) &&
                 !event.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE) && (device == null ||
                 (!device.supportsSource(InputDevice.SOURCE_JOYSTICK) &&
@@ -2099,7 +2146,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         boolean remoteShortcut = remote && (key == KeyEvent.KEYCODE_MENU || key == KeyEvent.KEYCODE_INFO);
         boolean holdShortcut = (remote && (confirmKey || key == KeyEvent.KEYCODE_BACK)) ||
                 (dualSense && (key == KeyEvent.KEYCODE_BUTTON_MODE || key == KeyEvent.KEYCODE_BUTTON_SELECT));
-        if ((!remoteShortcut && !holdShortcut) || !isTelevisionMode()) {
+        if ((!remoteShortcut && !holdShortcut && !muteShortcut) || !isTelevisionMode()) {
             return super.dispatchKeyEvent(event);
         }
 
@@ -2116,12 +2163,19 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         quickMenuKeyDown = null;
         if (event.isCanceled()) return true;
         if (remoteShortcut || event.getEventTime() - down.getEventTime() >= QUICK_MENU_HOLD_MS) {
-            if (quickMenuDialog == null || !quickMenuDialog.isShowing()) showQuickMenu();
+            if (muteShortcut) {
+                boolean enabled = !prefConfig.gamepadTouchpadAsMouse;
+                setDualSenseTouchpadMouseEnabled(enabled);
+                Toast.makeText(this, enabled ? R.string.dualsense_touchpad_mouse_on :
+                        R.string.dualsense_touchpad_mouse_off, Toast.LENGTH_SHORT).show();
+            } else {
+                openQuickMenuFromController();
+            }
             return true;
         }
 
         // The short press still belongs to the stream. Keep both events together so
-        // a long press only opens the local menu.
+        // a long press only performs the local shortcut.
         super.dispatchKeyEvent(down);
         return super.dispatchKeyEvent(event);
     }
@@ -2623,6 +2677,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                                     event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER)) ||
                     eventSource == 12290) // 12290 = Samsung DeX mode desktop mouse
             {
+                InputDevice device = event.getDevice();
+                boolean dualSensePointer = DualSenseBluetoothOutput.isDualSensePointer(device);
+                if (dualSenseTouchpadMouseSuppressed && dualSensePointer) return true;
+
                 int buttonState = event.getButtonState();
                 int changedButtons = buttonState ^ lastButtonState;
 
@@ -2680,7 +2738,6 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     // Trackpad on newer versions of Android (Oreo and later) should be caught by the
                     // relative axes case above. If we get here, we're on an older version that doesn't
                     // support pointer capture.
-                    InputDevice device = event.getDevice();
                     if (device != null) {
                         InputDevice.MotionRange xRange = device.getMotionRange(MotionEvent.AXIS_X, eventSource);
                         InputDevice.MotionRange yRange = device.getMotionRange(MotionEvent.AXIS_Y, eventSource);
@@ -2801,6 +2858,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 }
 
                 lastButtonState = buttonState;
+                lastPointerWasDualSense = dualSensePointer;
             }
             // This case is for fingers
             else
