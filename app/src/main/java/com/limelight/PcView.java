@@ -23,6 +23,8 @@ import com.limelight.nvstream.wol.WakeOnLanSender;
 import com.limelight.preferences.AddComputerManually;
 import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.PreferenceConfiguration;
+import com.limelight.utils.SimHubPcControl;
+import android.app.AlertDialog;
 import com.limelight.preferences.StreamSettings;
 import com.limelight.preferences.UpdateCheckerPreference;
 import com.limelight.ui.AdapterFragment;
@@ -124,6 +126,8 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     private final static int FULL_APP_LIST_ID = 9;
     private final static int TEST_NETWORK_ID = 10;
     private final static int SLEEP_ID = 12;
+    private final static int START_SUNSHINE_ID = 13;
+    private final static int RESTART_PC_ID = 14;
     private static final int SIMHUB_SLEEP_PORT = 6970;
     private final static int GAMESTREAM_EOL_ID = 11;
 
@@ -395,6 +399,8 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
             menu.add(Menu.NONE, FULL_APP_LIST_ID, 4, getResources().getString(R.string.pcview_menu_app_list));
         }
 
+        menu.add(Menu.NONE, START_SUNSHINE_ID, 5, R.string.pcview_menu_start_sunshine);
+        menu.add(Menu.NONE, RESTART_PC_ID, 5, R.string.pcview_menu_restart_pc);
         menu.add(Menu.NONE, TEST_NETWORK_ID, 5, getResources().getString(R.string.pcview_menu_test_network));
         menu.add(Menu.NONE, DELETE_ID, 6, getResources().getString(R.string.pcview_menu_delete_pc));
         menu.add(Menu.NONE, VIEW_DETAILS_ID, 7,  getResources().getString(R.string.pcview_menu_details));
@@ -575,6 +581,36 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
         }, "Moonlight-PC-Sleep").start();
     }
 
+    private void sendPcControl(ComputerDetails computer, SimHubPcControl.Command command) {
+        final String key = android.preference.PreferenceManager.getDefaultSharedPreferences(this)
+                .getString(SimHubPcControl.KEY_PREFERENCE, "").trim();
+        if (!SimHubPcControl.isValidKey(key)) {
+            Toast.makeText(this, R.string.pc_control_key_required, Toast.LENGTH_LONG).show();
+            return;
+        }
+        ComputerDetails snapshot = new ComputerDetails(computer);
+        new Thread(() -> {
+            int message;
+            try {
+                boolean accepted = SimHubPcControl.request(snapshot, command, key);
+                message = accepted ? R.string.pc_control_accepted : R.string.pc_control_rejected;
+            } catch (java.io.IOException | java.security.GeneralSecurityException e) {
+                message = R.string.pc_control_no_reply;
+            }
+            final int response = message;
+            runOnUiThread(() -> Toast.makeText(PcView.this, response, Toast.LENGTH_LONG).show());
+        }, "Moonlight-PC-Control").start();
+    }
+
+    private void confirmRestart(ComputerDetails computer) {
+        new AlertDialog.Builder(this).setTitle(R.string.pcview_menu_restart_pc)
+                .setMessage(getString(R.string.pc_restart_confirmation, computer.name))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.pcview_menu_restart_pc,
+                        (dialog, which) -> sendPcControl(computer, SimHubPcControl.Command.RESTART))
+                .show();
+    }
+
     private void doUnpair(final ComputerDetails computer) {
         if (computer.state == ComputerDetails.State.OFFLINE || computer.activeAddress == null) {
             Toast.makeText(PcView.this, getResources().getString(R.string.error_pc_offline), Toast.LENGTH_SHORT).show();
@@ -664,6 +700,14 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
             case SLEEP_ID:
                 doSleepPc(computer.details);
+                return true;
+
+            case START_SUNSHINE_ID:
+                sendPcControl(computer.details, SimHubPcControl.Command.START_SUNSHINE);
+                return true;
+
+            case RESTART_PC_ID:
+                confirmRestart(computer.details);
                 return true;
 
             case DELETE_ID:

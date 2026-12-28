@@ -21,6 +21,7 @@ $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe'
   /reference:"$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\System.Xaml.dll" `
   /reference:"$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\System.dll" `
   /reference:"$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\System.Core.dll" `
+  "$PSScriptRoot\PcControlProtocol.cs" `
   "$PSScriptRoot\SimHubDsxTriggersPlugin.cs" `
   "$PSScriptRoot\SimHubDsxTriggersSettings.cs" `
   "$PSScriptRoot\SimHubDsxTriggersSettingsControl.cs"
@@ -43,3 +44,9 @@ The **Wireless DualSense bridge** settings send the current L2/R2 and haptic sta
 The preferred setup keeps Moonlight on the Epson EF-61W and pairs the DualSense to the projector. The custom Android build receives the UDP state and attempts to send rumble/adaptive-trigger Bluetooth HID reports. This path is an experimental prototype: it has not been tested on the EF-61W, and it does not yet carry full DSX+ features or audio-derived HD haptics. Buds 3 audio on the screen-off S23 is a later, secondary feature. See [the wireless S23/Epson plan](Wireless-Moonlight-DSX-Terv.md) for setup and limits.
 
 The DSX UDP message types and parameter layouts follow the official DSX v3.1+ C# example. The trigger mapping uses SimHub's `FeedbackData` wheel-slip values, `ABSActive`, `Throttle`, `Brake`, `Gear`, `Rpms`, and `MaxRpm`.
+
+## Moonlight PC control
+
+Install the updated DLL and open **DSX Triggers → Moonlight PC control → Copy PC control key** in SimHub. Paste it into **Moonlight → Settings → Gamepad settings → SimHub PC control key**. Use **Client IP address(es)** in SimHub to allow the projector or phone. The PC must be awake and SimHub running, with UDP 6970 allowed on the private network.
+
+The computer menu offers **Start Sunshine** and **Restart PC** even when Sunshine is offline. **Start Sunshine** starts the installed Windows `SunshineService`; the account running SimHub needs permission to start it. **Restart PC** asks for confirmation in Moonlight so the user can save open work.

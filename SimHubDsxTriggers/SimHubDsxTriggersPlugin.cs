@@ -2,7 +2,9 @@ using GameReaderCommon;
 using SimHub.Plugins;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
@@ -36,6 +38,7 @@ namespace User.SimHubDsxTriggers
         private Thread _sleepCommandThread;
         private volatile bool _sleepCommandStopping;
         private const int SleepCommandPort = 6970;
+        private readonly PcControlProtocol _pcControl = new PcControlProtocol();
         private string _lastLeftInstruction;
         private string _lastRightInstruction;
         private string _lastRgbInstruction;
@@ -195,6 +198,11 @@ namespace User.SimHubDsxTriggers
                     IPEndPoint remote = new IPEndPoint(IPAddress.Any, 0);
                     byte[] bytes = _sleepCommandUdp.Receive(ref remote);
                     string json = Encoding.UTF8.GetString(bytes);
+                    if (json.StartsWith("pc1|", StringComparison.Ordinal))
+                    {
+                        if (IsAllowedSleepClient(remote.Address)) HandlePcControl(bytes, remote);
+                        continue;
+                    }
                     string type = ReadJsonString(json, "type");
                     string token = ReadJsonString(json, "token");
                     string configuredToken = Settings == null ? "" : (Settings.RemoteHapticsToken ?? "").Trim();
@@ -215,6 +223,60 @@ namespace User.SimHubDsxTriggers
                 catch (SocketException) { if (_sleepCommandStopping) return; }
                 catch (Exception ex) { _lastRemoteResult = "PC sleep request failed: " + ex.GetType().Name; }
             }
+        }
+
+        private void HandlePcControl(byte[] bytes, IPEndPoint remote)
+        {
+            string key = (Settings.PcControlKey ?? "").Trim();
+            PcControlProtocol.Request request = _pcControl.Receive(bytes, remote, key);
+            if (request == null) return;
+
+            if (request.ChallengeReply != null)
+            {
+                SendPcControlReply(request.ChallengeReply, remote);
+                return;
+            }
+
+            if (request.Command == "restart")
+            {
+                // Acknowledge receipt before asking Windows to restart. Do not force apps closed.
+                SendPcControlReply(PcControlProtocol.Reply(request.Session, true, key), remote);
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    int exitCode = RunSystemCommand("shutdown.exe", "/r /t 0");
+                    _lastRemoteResult = exitCode == 0 ? "Windows accepted the restart request." :
+                        "Windows rejected the restart request (exit code " + exitCode + ").";
+                });
+                return;
+            }
+
+            int sunshineResult = RunSystemCommand("sc.exe", "start SunshineService");
+            bool started = sunshineResult == 0 || sunshineResult == 1056; // ERROR_SERVICE_ALREADY_RUNNING
+            _lastRemoteResult = started ? "Windows accepted the Sunshine service start." :
+                "Could not start SunshineService (exit code " + sunshineResult + ").";
+            SendPcControlReply(PcControlProtocol.Reply(request.Session, started, key), remote);
+        }
+
+        private void SendPcControlReply(string message, IPEndPoint remote)
+        {
+            byte[] data = Encoding.ASCII.GetBytes(message);
+            _sleepCommandUdp.Send(data, data.Length, remote);
+        }
+
+        private static int RunSystemCommand(string executable, string arguments)
+        {
+            try
+            {
+                var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, executable), arguments)
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                using (var process = Process.Start(start))
+                    return process != null && process.WaitForExit(4500) ? process.ExitCode : -1;
+            }
+            catch (System.ComponentModel.Win32Exception e) { return e.NativeErrorCode; }
+            catch (InvalidOperationException) { return -1; }
         }
 
         private bool IsAllowedSleepClient(IPAddress address)

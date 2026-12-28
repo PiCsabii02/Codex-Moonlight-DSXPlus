@@ -20,6 +20,15 @@
     <string name="pcview_menu_unpair_pc">Unpair</string>
     <string name="pcview_menu_send_wol">Send Wake-On-LAN request</string>
     <string name="pcview_menu_sleep_pc">Put PC to sleep</string>
+    <string name="pcview_menu_start_sunshine">Start Sunshine</string>
+    <string name="pcview_menu_restart_pc">Restart PC</string>
+    <string name="pc_control_key_title">SimHub PC control key</string>
+    <string name="pc_control_key_summary">Copy the PC control key from the SimHub DSX Triggers plugin.</string>
+    <string name="pc_control_key_required">Enter the SimHub PC control key in Gamepad settings first.</string>
+    <string name="pc_control_accepted">The PC bridge accepted the request.</string>
+    <string name="pc_control_rejected">Windows did not accept the request. Check the SimHub bridge status.</string>
+    <string name="pc_control_no_reply">No verified reply. Check SimHub, the PC control key, and the local network.</string>
+    <string name="pc_restart_confirmation">Restart %1$s? Save any open work on the PC first.</string>
     <string name="pc_sleep_requires_online">The PC must be online to receive the sleep request.</string>
     <string name="pc_sleep_requires_key">Enter the SimHub DSX bridge key before sending a sleep request.</string>
     <string name="pc_sleep_command_sent">Sleep request sent. The SimHub bridge must be running on the PC.</string>

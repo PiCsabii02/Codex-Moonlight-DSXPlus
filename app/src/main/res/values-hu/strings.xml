@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="pcview_menu_start_sunshine">Sunshine indítása</string>
+    <string name="pcview_menu_restart_pc">PC újraindítása</string>
+    <string name="pc_control_key_title">SimHub PC-vezérlési kulcs</string>
+    <string name="pc_control_key_summary">Másold át a PC-vezérlési kulcsot a SimHub DSX Triggers bővítményéből.</string>
+    <string name="pc_control_key_required">Előbb add meg a SimHub PC-vezérlési kulcsot a Gamepad beállításokban.</string>
+    <string name="pc_control_accepted">A PC-s híd elfogadta a kérést.</string>
+    <string name="pc_control_rejected">A Windows nem fogadta el a kérést. Nézd meg a SimHub híd állapotát.</string>
+    <string name="pc_control_no_reply">Nem érkezett hiteles válasz. Ellenőrizd a SimHubot, a PC-vezérlési kulcsot és a helyi hálózatot.</string>
+    <string name="pc_restart_confirmation">Újraindítod ezt a gépet: %1$s? Előtte mentsd a megnyitott munkáidat.</string>
     <string name="summary_enable_post_stream_toast">Késleltetési információs üzenet megjelenítése a stream végén</string>
     <string name="title_enable_post_stream_toast">A késleltetési üzenet megjelenítése streamelés után</string>
     <string name="summary_enable_perf_overlay">Valós idejű stream teljesítmény adatok mutatása streamelés közben</string>

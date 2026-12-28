@@ -85,6 +85,30 @@ namespace User.SimHubDsxTriggers
             AddStepper(panel, "Client UDP port", settings.RemoteHapticsPort, 1, 65535, 1, v => settings.RemoteHapticsPort = v);
             AddTextEntry(panel, "Pairing key", settings.RemoteHapticsToken, value => settings.RemoteHapticsToken = value);
 
+            AddHeader(panel, "Moonlight PC control");
+            panel.Children.Add(new TextBlock
+            {
+                Text = "Copy this separate key to Moonlight’s PC control setting. Requests must come from a client IP listed above.",
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 4)
+            });
+            var copyPcKey = new Button { Content = "Copy PC control key", HorizontalAlignment = HorizontalAlignment.Left };
+            copyPcKey.Click += (s, e) =>
+            {
+                string key = PcControlProtocol.IsValidKey(settings.PcControlKey) ? settings.PcControlKey : PcControlProtocol.NewNonce();
+                try
+                {
+                    Clipboard.SetText(key);
+                    settings.PcControlKey = key;
+                    copyPcKey.Content = "PC control key copied";
+                }
+                catch (System.Runtime.InteropServices.ExternalException)
+                {
+                    copyPcKey.Content = "Clipboard unavailable — try again";
+                }
+            };
+            panel.Children.Add(copyPcKey);
+
             AddProfileManager(panel);
 
             AddHeader(panel, "RPM LEDs");

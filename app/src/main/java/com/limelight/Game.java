@@ -370,7 +370,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         touchpadMouseSensitivity = quickPrefs.getInt("quick_menu_touch_sensitivity", 60) / 100.0f;
         pinchZoomEnabled = quickPrefs.getBoolean("quick_menu_pinch_zoom", false);
         zoomFollowsMouse = quickPrefs.getBoolean("quick_menu_zoom_follows_mouse", false);
-        zoomLevel = quickPrefs.getFloat("quick_menu_zoom_level", 1.5f);
+        zoomLevel = Math.min(maxZoomLevel(), quickPrefs.getFloat(zoomLevelPreference(),
+                quickPrefs.getFloat("quick_menu_zoom_level", 1.5f)));
         magnifierEnabled = quickPrefs.getBoolean("quick_menu_magnifier_enabled", zoomFollowsMouse);
         streamView.addOnLayoutChangeListener((view, left, top, right, bottom,
                                              oldLeft, oldTop, oldRight, oldBottom) -> {
@@ -1521,7 +1522,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     zoomTranslateX = 0;
                     zoomTranslateY = 0;
                     applyZoomTransform();
-                    prefs.edit().putFloat("quick_menu_zoom_level", zoomLevel)
+                    prefs.edit().putFloat(zoomLevelPreference(), zoomLevel)
                             .putBoolean("quick_menu_magnifier_enabled", checked).apply();
                 });
                 content.addView(check);
@@ -1533,8 +1534,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 Button minus = new Button(this); minus.setText("−");
                 Button plus = new Button(this); plus.setText("+");
                 TextView level = new TextView(this); level.setText(String.format(java.util.Locale.US, "  %.1f×  ", zoomLevel));
-                minus.setOnClickListener(v -> { zoomLevel = Math.max(1.0f, zoomLevel - 0.1f); magnifierEnabled = zoomLevel > 1f; level.setText(String.format(java.util.Locale.US, "  %.1f×  ", zoomLevel)); applyZoomTransform(); prefs.edit().putFloat("quick_menu_zoom_level", zoomLevel).putBoolean("quick_menu_magnifier_enabled", magnifierEnabled).apply(); });
-                plus.setOnClickListener(v -> { zoomLevel = Math.min(3.0f, zoomLevel + 0.1f); magnifierEnabled = true; level.setText(String.format(java.util.Locale.US, "  %.1f×  ", zoomLevel)); applyZoomTransform(); prefs.edit().putFloat("quick_menu_zoom_level", zoomLevel).putBoolean("quick_menu_magnifier_enabled", true).apply(); });
+                minus.setOnClickListener(v -> changeZoomLevel(-0.1f, level, prefs));
+                plus.setOnClickListener(v -> changeZoomLevel(0.1f, level, prefs));
                 row.addView(minus); row.addView(level); row.addView(plus); content.addView(row);
                 break;
             }
@@ -1554,7 +1555,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     }
                     prefs.edit().putBoolean("quick_menu_zoom_follows_mouse", checked)
                             .putBoolean("quick_menu_magnifier_enabled", magnifierEnabled)
-                            .putFloat("quick_menu_zoom_level", zoomLevel).apply();
+                            .putFloat(zoomLevelPreference(), zoomLevel).apply();
                 });
                 content.addView(check); break;
             }
@@ -1731,11 +1732,36 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 .setNegativeButton("Mégse", (dialog, which) -> showQuickMenu()).show();
     }
 
+    private float maxZoomLevel() {
+        return usePortraitStream() ? 6.0f : 3.0f;
+    }
+
+    private String zoomLevelPreference() {
+        return usePortraitStream() ? "quick_menu_portrait_zoom_level" : "quick_menu_zoom_level";
+    }
+
+    private void changeZoomLevel(float delta, TextView label, SharedPreferences prefs) {
+        zoomLevel = Math.max(1.0f, Math.min(maxZoomLevel(), Math.round((zoomLevel + delta) * 10) / 10f));
+        magnifierEnabled = zoomLevel > 1.0f;
+        label.setText(String.format(Locale.US, "  %.1f×  ", zoomLevel));
+        if (zoomFollowsMouse) centerZoomOnMouse();
+        else applyZoomTransform();
+        prefs.edit().putFloat(zoomLevelPreference(), zoomLevel)
+                .putBoolean("quick_menu_magnifier_enabled", magnifierEnabled).apply();
+    }
+
     private void applyZoomTransform() {
         if (streamView == null) return;
         float scale = magnifierEnabled ? zoomLevel : 1.0f;
         float maxX = streamView.getWidth() * (scale - 1.0f) * 0.5f;
         float maxY = streamView.getHeight() * (scale - 1.0f) * 0.5f;
+        if (usePortraitStream() && streamView.getParent() instanceof View) {
+            View viewport = (View) streamView.getParent();
+            // A letterboxed axis only needs to pan once the video fills the viewport.
+            // Until then, keep it centered so following the mouse cannot move it out of frame.
+            maxX = Math.max(0, (streamView.getWidth() * scale - viewport.getWidth()) * 0.5f);
+            maxY = Math.max(0, (streamView.getHeight() * scale - viewport.getHeight()) * 0.5f);
+        }
         zoomTranslateX = Math.max(-maxX, Math.min(maxX, zoomTranslateX));
         zoomTranslateY = Math.max(-maxY, Math.min(maxY, zoomTranslateY));
         streamView.setScaleX(scale);
@@ -1808,7 +1834,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
         if (zoomGestureActive && action == MotionEvent.ACTION_MOVE && pointerCount == 3) {
             float distance = pointerSpread(event) * scale;
-            if (lastZoomDistance > 0) zoomLevel = Math.max(1.0f, Math.min(3.0f, zoomLevel * distance / lastZoomDistance));
+            if (lastZoomDistance > 0) zoomLevel = Math.max(1.0f, Math.min(maxZoomLevel(), zoomLevel * distance / lastZoomDistance));
             float centerX = pointerCenterX(event) * scale + offsetX;
             float centerY = pointerCenterY(event) * scale + offsetY;
             zoomTranslateX += centerX - lastZoomCenterX;
@@ -1824,7 +1850,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 (action == MotionEvent.ACTION_POINTER_UP && pointerCount == 3))) {
             zoomGestureActive = false;
             if (action == MotionEvent.ACTION_POINTER_UP) zoomGestureBlocked = true;
-            PreferenceManager.getDefaultSharedPreferences(this).edit().putFloat("quick_menu_zoom_level", zoomLevel).apply();
+            PreferenceManager.getDefaultSharedPreferences(this).edit().putFloat(zoomLevelPreference(), zoomLevel).apply();
             return true;
         }
         if (zoomGestureActive && action == MotionEvent.ACTION_POINTER_UP) return true;
@@ -3075,8 +3101,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private void trackMouseMotion(int x, int y, int width, int height, boolean absolute) {
         if (isFinishing() || isDestroyed()) return;
 
-        int referenceWidth = width > 0 ? width : streamView.getWidth();
-        int referenceHeight = height > 0 ? height : streamView.getHeight();
+        int referenceWidth = width > 0 ? width : usePortraitStream() ? prefConfig.width : streamView.getWidth();
+        int referenceHeight = height > 0 ? height : usePortraitStream() ? prefConfig.height : streamView.getHeight();
         if (referenceWidth <= 1 || referenceHeight <= 1) return;
 
         float normalizedX = x / (float) (referenceWidth - 1);

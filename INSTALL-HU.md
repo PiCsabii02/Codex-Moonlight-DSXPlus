@@ -19,6 +19,12 @@ Az EF-61W projektoron is Androidos APK-ként telepíthető, ha az eszköz enged�
 
 A PC alvó módba küldéséhez SimHubnak futnia kell, a plugin kliens-IP-listájában szerepelnie kell az aktuális Moonlight eszköz IP-címének, és a Windows tűzfalon engedélyezni kell a bejövő UDP 6970 forgalmat a privát hálózaton.
 
+## PC-vezérlés
+
+A PC menüjében a **Sunshine indítása** és a **PC újraindítása** akkor is elérhető, ha a Sunshine éppen áll. Ehhez a PC-n futnia kell a SimHubnak a kiadáshoz mellékelt új DLL-lel. A SimHubban a **DSX Triggers → Moonlight PC control → Copy PC control key** gombbal másold ki a kulcsot, majd illeszd be a **Moonlight → Beállítások → Gamepad beállítások → SimHub PC-vezérlési kulcs** mezőbe. A projektor vagy a telefon címe szerepeljen a SimHub klienslistájában, és az UDP 6970 legyen elérhető a privát hálózaton.
+
+A Sunshine indításához a SimHubot futtató Windows-fióknak joga kell legyen a telepített `SunshineService` szolgáltatás indításához. Az újraindítást a Moonlightban jóvá kell hagyni.
+
 ## Gyorsmenü
 
 - **Testreszabás**: funkciók megjelenítése vagy elrejtése. Itt kapcsolható vissza a külső billentyűzetgomb is.
@@ -47,6 +53,8 @@ Kompatibilis telefonon a **Beállítások → Haladó beállítások → Kísér
 
 
 ## Kiadás az alkalmazáson belüli frissítéshez
+
+A verzió maradjon `0.x`, amíg a projekt gazdája külön nem kéri az 1.0 kiadást.
 
 A GitHub kiadásban a címke kövesse az alkalmazás verzióját (például `v0.8`), és az APK neve legyen `app-nonRoot-debug.apk`. Az előző kiadáshoz képest növeld a `versionCode`-ot. Az APK csomagneve a telepített kiadásokhoz igazodva `com.limelight.debug`.
 

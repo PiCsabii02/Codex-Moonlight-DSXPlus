@@ -38,6 +38,7 @@ namespace User.SimHubDsxTriggers
         public string RemoteHapticsAddress = "";
         public int RemoteHapticsPort = 6968;
         public string RemoteHapticsToken = DefaultRemoteHapticsToken;
+        public string PcControlKey = "";
 
         // Legacy settings are retained for existing SimHub installations and migrated on load.
         public int RightTriggerMode = 23, RightTriggerStrength = 2, RightTriggerStart = 1, RightTriggerEnd = 8, RightTriggerFrequency = 22;

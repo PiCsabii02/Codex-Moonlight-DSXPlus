@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.8.4
+
+- Add Start Sunshine and Restart PC to the computer menu, including while Sunshine is offline, using the updated SimHub plugin on the local network.
+- Keep portrait zoom aligned to the visible viewport and allow up to 6× zoom in portrait mode.
+
 ## v0.8.3
 
 - Open the TV quick menu from the normalized DualSense Options long press. Short Options presses still reach the host.

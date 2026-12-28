@@ -73,6 +73,13 @@
             android:summary="Must match the pairing key in the SimHub DSX Triggers plugin. Leave blank to disable the network bridge."
             android:dialogTitle="SimHub DSX bridge key"
             android:defaultValue="" />
+        <EditTextPreference
+            android:key="simhub_pc_control_key"
+            android:title="@string/pc_control_key_title"
+            android:dialogTitle="@string/pc_control_key_title"
+            android:summary="@string/pc_control_key_summary"
+            android:inputType="textPassword"
+            android:defaultValue="" />
         <CheckBoxPreference
             android:key="checkbox_dualsense_audio_haptics"
             android:title="DualSense audio haptics (DSX+ style)"
