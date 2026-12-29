@@ -96,19 +96,21 @@ public class UpdateCheckerPreference extends Preference {
                     .build();
 
             JSONObject release;
+            String tag;
+            boolean newer;
             try (Response response = releaseClient.newCall(request).execute()) {
                 if (!response.isSuccessful() || response.body() == null) {
                     throw new IOException("GitHub returned HTTP " + response.code());
                 }
                 release = new JSONObject(response.body().string());
-            } catch (IOException | org.json.JSONException e) {
+                tag = release.optString("tag_name", "");
+                newer = ReleaseChangelog.compare(tag, installed) > 0;
+            } catch (IOException | org.json.JSONException | IllegalArgumentException e) {
                 showHistory(history, installed, installed, null, null, previousSummary,
                         getContext().getString(R.string.changelog_offline));
                 return;
             }
 
-            String tag = release.optString("tag_name", "");
-            boolean newer = ReleaseChangelog.compare(tag, installed) > 0;
             // Use the shipped notes when they already cover the installed and published versions.
             if (newer) {
                 Request changelog = new Request.Builder().url(CHANGELOG_URL).build();
@@ -178,13 +180,14 @@ public class UpdateCheckerPreference extends Preference {
             view.addText(entry.getValue().replaceAll("(?m)^- ", "• "), false);
         }
         if (entries.isEmpty()) view.addText(context.getString(R.string.changelog_empty), false);
-        if (!older && !history.entries(installed, latest, true).isEmpty()) {
+        if (!older) {
             Button archive = new Button(context);
             archive.setText(R.string.changelog_older);
             archive.setOnClickListener(v -> new AlertDialog.Builder(context).setTitle(R.string.changelog_older)
                     .setView(historyView(history, installed, latest, true, null))
                     .setPositiveButton(android.R.string.ok, null).show());
-            view.addView(archive);
+            view.addView(archive, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         }
         return view;
     }

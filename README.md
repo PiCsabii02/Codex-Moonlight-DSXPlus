@@ -23,9 +23,11 @@ For **Start Sunshine** and **Restart PC**, run the SimHub companion included in 
 | DualSense HD haptics | The left diagnostic pulse has been intermittent on the EF-61W. |
 | Portrait streaming | Supports up to 6× zoom. Portrait mouse-follow and zoom still need confirmation on a physical device. |
 | Android TV audio and video | Includes recovery for stalled audio or video. Long-session testing on the EF-61W is pending. |
-| Sunshine startup | A DSX+ connection failure has been reported while stock Moonlight still connects. v0.8.6 adds more specific error messages and recovery for a stale HTTPS port. The reported device still needs a retest. |
+| Sunshine startup | A reported DSX+ connection failure cleared on the older client before updating. v0.8.6 adds more specific error messages and recovery for a stale HTTPS port. The original cause is unconfirmed. |
 | PC control through SimHub | Uses the companion, a matching PC-control key and the client allowlist. End-to-end testing from the projector is pending. |
 | Language | English by default. **Magyar (WIP)** uses English where Hungarian text is unavailable. |
+
+The [development status and backlog](FEJLESZTES-HU.md) compares the Cloud fork research with the released features and device tests.
 
 [![AppVeyor Build Status](https://ci.appveyor.com/api/projects/status/232a8tadrrn8jv0k/branch/master?svg=true)](https://ci.appveyor.com/project/cgutman/moonlight-android/branch/master)
 [![Translation Status](https://hosted.weblate.org/widgets/moonlight/-/moonlight-android/svg-badge.svg)](https://hosted.weblate.org/projects/moonlight/moonlight-android/)

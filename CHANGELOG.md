@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.8.7
+
+- Keep the Older releases button visible in the updater and changelog, including when you are up to date or offline.
+
 ## v0.8.6
 
 - Show release notes by version in the updater and under Settings → Changelog, with an archive for older entries.
