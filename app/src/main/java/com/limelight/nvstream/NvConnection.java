@@ -11,10 +11,14 @@ import android.net.NetworkInfo;
 import android.net.RouteInfo;
 import android.os.Build;
 
+import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.nio.ByteBuffer;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -26,10 +30,12 @@ import java.util.concurrent.TimeUnit;
 
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
+import javax.net.ssl.SSLException;
 
 import org.xmlpull.v1.XmlPullParserException;
 
 import com.limelight.LimeLog;
+import com.limelight.R;
 import com.limelight.nvstream.av.audio.AudioRenderer;
 import com.limelight.nvstream.av.video.VideoDecoderRenderer;
 import com.limelight.nvstream.http.ComputerDetails;
@@ -56,6 +62,11 @@ public class NvConnection {
     private final Context appContext;
     private final boolean resumeOnly;
     private volatile boolean resumeTargetMissing;
+    private volatile int startupErrorMessage;
+
+    public int getStartupErrorMessage() {
+        return startupErrorMessage;
+    }
 
     public NvConnection(Context appContext, ComputerDetails.AddressTuple host, int httpsPort, String uniqueId, StreamConfiguration config, LimelightCryptoProvider cryptoProvider, X509Certificate serverCert, boolean resumeOnly)
     {
@@ -256,11 +267,11 @@ public class NvConnection {
     
     private boolean startApp(NvHTTP h) throws XmlPullParserException, IOException
     {
-        String serverInfo = h.getServerInfo(true);
+        String serverInfo = h.getServerInfo(true, true);
         
         context.serverAppVersion = h.getServerVersion(serverInfo);
         if (context.serverAppVersion == null) {
-            context.connListener.displayMessage("Server version malformed");
+            startupErrorMessage = R.string.conn_start_invalid_response;
             return false;
         }
 
@@ -271,7 +282,7 @@ public class NvConnection {
         context.serverGfeVersion = h.getGfeVersion(serverInfo);
                 
         if (h.getPairState(serverInfo) != PairingManager.PairState.PAIRED) {
-            context.connListener.displayMessage("Device not paired with computer");
+            startupErrorMessage = R.string.conn_start_pairing_required;
             return false;
         }
 
@@ -468,10 +479,24 @@ public class NvConnection {
                 return;
             } catch (XmlPullParserException | IOException e) {
                 if (!stopRequested) {
-                    e.printStackTrace();
-                    listener.displayMessage(e.getMessage());
-                    listener.stageFailed(appName, MoonBridge.ML_PORT_FLAG_TCP_47984 |
-                            MoonBridge.ML_PORT_FLAG_TCP_47989, 0);
+                    LimeLog.warning("Host startup request failed: " + e.getClass().getSimpleName());
+                    int ports = 0;
+                    if (e instanceof SSLException) {
+                        startupErrorMessage = R.string.conn_start_tls_failed;
+                    } else if (e instanceof XmlPullParserException) {
+                        startupErrorMessage = R.string.conn_start_invalid_response;
+                    } else if (e instanceof UnknownHostException) {
+                        startupErrorMessage = R.string.conn_start_unknown_host;
+                    } else if (e instanceof SocketTimeoutException || e instanceof ConnectException) {
+                        startupErrorMessage = e instanceof SocketTimeoutException ?
+                                R.string.conn_start_timeout : R.string.conn_start_refused;
+                        ports = MoonBridge.ML_PORT_FLAG_TCP_47984 | MoonBridge.ML_PORT_FLAG_TCP_47989;
+                    } else if (e instanceof FileNotFoundException) {
+                        startupErrorMessage = R.string.conn_start_endpoint_missing;
+                    } else {
+                        startupErrorMessage = R.string.conn_start_io_failed;
+                    }
+                    listener.stageFailed(appName, ports, 0);
                 }
                 return;
             } finally {

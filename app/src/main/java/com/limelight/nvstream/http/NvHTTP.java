@@ -8,10 +8,12 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.io.StringReader;
+import java.net.ConnectException;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.Proxy;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.security.KeyManagementException;
 import java.security.KeyStore;
 import java.security.KeyStoreException;
@@ -311,6 +313,10 @@ public class NvHTTP {
     }
     
     public String getServerInfo(boolean likelyOnline) throws IOException, XmlPullParserException {
+        return getServerInfo(likelyOnline, false);
+    }
+
+    public String getServerInfo(boolean likelyOnline, boolean refreshCachedPort) throws IOException, XmlPullParserException {
         String resp;
 
         // If we believe the PC is online, give it a little extra time to respond
@@ -326,7 +332,24 @@ public class NvHTTP {
         if (serverCert != null) {
             try {
                 try {
-                    resp = openHttpConnectionToString(client, getHttpsUrl(likelyOnline), "serverinfo");
+                    int cachedPort = httpsPort;
+                    try {
+                        resp = openHttpConnectionToString(client, getHttpsUrl(likelyOnline), "serverinfo");
+                    } catch (ConnectException | SocketTimeoutException e) {
+                        if (!refreshCachedPort || cachedPort == 0 || requestsCancelled) throw e;
+
+                        // Rediscover the port on the same host, then verify the pinned certificate as usual.
+                        String info;
+                        try {
+                            info = openHttpConnectionToString(httpClientShortConnectTimeout, baseUrlHttp, "serverinfo");
+                        } catch (IOException ignored) {
+                            throw e;
+                        }
+                        int advertisedPort = getHttpsPort(info);
+                        if (advertisedPort == cachedPort || requestsCancelled) throw e;
+                        httpsPort = advertisedPort;
+                        resp = openHttpConnectionToString(client, getHttpsUrl(likelyOnline), "serverinfo");
+                    }
                 } catch (SSLHandshakeException e) {
                     // Detect if we failed due to a server cert mismatch
                     if (e.getCause() instanceof CertificateException) {
@@ -455,7 +478,7 @@ public class NvHTTP {
         }
         
         if (response.code() == 404) {
-            throw new FileNotFoundException(completeUrl.toString());
+            throw new FileNotFoundException(completeUrl.encodedPath());
         }
         else {
             throw new HostHttpResponseException(response.code(), response.message());
@@ -574,7 +597,10 @@ public class NvHTTP {
 
     public int getHttpsPort(String serverInfo) {
         try {
-            return Integer.parseInt(getXmlString(serverInfo, "HttpsPort", true));
+            int port = Integer.parseInt(getXmlString(serverInfo, "HttpsPort", true));
+            return port >= 1 && port <= 65535 ? port : DEFAULT_HTTPS_PORT;
+        } catch (NumberFormatException e) {
+            return DEFAULT_HTTPS_PORT;
         } catch (XmlPullParserException e) {
             e.printStackTrace();
             return DEFAULT_HTTPS_PORT;

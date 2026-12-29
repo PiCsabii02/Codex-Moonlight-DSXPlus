@@ -126,6 +126,13 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     private final Handler mainThreadHandler;
     private final HandlerThread backgroundHandlerThread;
     private final Handler backgroundThreadHandler;
+
+    public void readDualSenseBatteryLevels(java.util.function.Consumer<java.util.List<DualSenseBattery.Level>> callback) {
+        backgroundThreadHandler.post(() -> {
+            java.util.List<DualSenseBattery.Level> levels = DualSenseBattery.readLevels();
+            mainThreadHandler.post(() -> callback.accept(levels));
+        });
+    }
     private boolean hasGameController;
     private boolean stopped = false;
 

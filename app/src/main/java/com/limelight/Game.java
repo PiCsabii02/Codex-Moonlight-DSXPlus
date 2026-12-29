@@ -4,6 +4,7 @@ package com.limelight;
 import com.limelight.binding.PlatformBinding;
 import com.limelight.binding.audio.AndroidAudioRenderer;
 import com.limelight.binding.input.ControllerHandler;
+import com.limelight.binding.input.DualSenseBattery;
 import com.limelight.binding.input.DualSenseBluetoothOutput;
 import com.limelight.binding.input.KeyboardTranslator;
 import com.limelight.binding.input.SimHubDsxUdpReceiver;
@@ -1362,24 +1363,55 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         arrange.setOnClickListener(v -> { quickMenuDialog.dismiss(); showQuickMenuOrderEditor(); });
         content.addView(arrange);
 
-        quickMenuDialog = new AlertDialog.Builder(this).setCustomTitle(createQuickMenuHeader())
+        TextView battery = new TextView(this);
+        AlertDialog menu = new AlertDialog.Builder(this).setCustomTitle(createQuickMenuHeader(battery))
                 .setView(scroll).setNegativeButton(R.string.quick_menu_close, null).create();
-        quickMenuDialog.setOnKeyListener((dialog, keyCode, event) -> {
+        quickMenuDialog = menu;
+        menu.setOnKeyListener((dialog, keyCode, event) -> {
             if (keyCode == KeyEvent.KEYCODE_BUTTON_B) {
                 if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) dialog.dismiss();
                 return true;
             }
-            View focused = quickMenuDialog.getCurrentFocus();
+            View focused = menu.getCurrentFocus();
             if (keyCode == KeyEvent.KEYCODE_BUTTON_A && focused != null && focused.isClickable()) {
                 if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) focused.performClick();
                 return true;
             }
             return false;
         });
-        quickMenuDialog.show();
+        menu.show();
+        if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            android.view.Window window = menu.getWindow();
+            if (window != null) {
+                int width = Math.min(Math.round(400 * getResources().getDisplayMetrics().density),
+                        getWindow().getDecorView().getWidth() * 2 / 3);
+                if (width > 0) window.setLayout(width, WindowManager.LayoutParams.MATCH_PARENT);
+                window.setGravity(android.view.Gravity.RIGHT | android.view.Gravity.CENTER_VERTICAL);
+            }
+            if (isTelevisionMode()) content.requestFocus(android.view.View.FOCUS_DOWN);
+        }
+        refreshQuickMenuBattery(menu, battery);
     }
 
-    private View createQuickMenuHeader() {
+    private void refreshQuickMenuBattery(AlertDialog menu, TextView battery) {
+        if (controllerHandler == null || quickMenuDialog != menu || !menu.isShowing()) return;
+        controllerHandler.readDualSenseBatteryLevels(levels -> {
+            if (quickMenuDialog != menu || !menu.isShowing()) return;
+            java.util.List<String> values = new java.util.ArrayList<>();
+            java.util.List<String> labels = new java.util.ArrayList<>();
+            for (DualSenseBattery.Level level : levels) {
+                values.add(getString(R.string.quick_menu_battery_percent, level.percent));
+                labels.add(getString(R.string.dualsense_test_battery_level, level.controllerNumber, level.percent));
+            }
+            battery.setText(android.text.TextUtils.join(" · ", values));
+            battery.setContentDescription(android.text.TextUtils.join(", ", labels));
+            battery.setVisibility(levels.isEmpty() ? View.GONE : View.VISIBLE);
+            // Schedule on the dialog decor because the battery view can be hidden.
+            battery.getRootView().postDelayed(() -> refreshQuickMenuBattery(menu, battery), 10000);
+        });
+    }
+
+    private View createQuickMenuHeader(TextView battery) {
         int pad = Math.round(16 * getResources().getDisplayMetrics().density);
         LinearLayout header = new LinearLayout(this);
         header.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -1390,6 +1422,16 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         title.setTextAppearance(this, android.R.style.TextAppearance_Material_Title);
         header.addView(title, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+
+        battery.setTextAppearance(this, android.R.style.TextAppearance_Material_Body2);
+        battery.setMaxWidth(pad * 7);
+        battery.setSingleLine(true);
+        battery.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        battery.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_controller_battery, 0, 0, 0);
+        battery.setCompoundDrawablePadding(pad / 4);
+        battery.setVisibility(View.GONE);
+        header.addView(battery, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
 
         int buttonSize = Math.round(48 * getResources().getDisplayMetrics().density);
         ImageButton keyboard = new ImageButton(this);
@@ -3188,6 +3230,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     @Override
     public void stageFailed(final String stage, final int portFlags, final int errorCode) {
         if (conn.isStopRequested()) return;
+        final int startupErrorMessage = conn.getStartupErrorMessage();
 
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
@@ -3216,6 +3259,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     String dialogText = conn.isResumeTargetMissing()
                             ? getString(R.string.quick_stream_reconnect_session_gone)
                             : getResources().getString(R.string.conn_error_msg) + " " + stage + " (error " + errorCode + ")";
+                    if (!conn.isResumeTargetMissing() && startupErrorMessage != 0) {
+                        dialogText = getString(R.string.conn_start_app_failed, stage, getString(startupErrorMessage));
+                    }
 
                     if (portFlags != 0) {
                         dialogText += "\n\n" + getResources().getString(R.string.check_ports_msg) + "\n" +

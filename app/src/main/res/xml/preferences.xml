@@ -180,6 +180,9 @@
             android:key="check_for_updates"
             android:title="@string/title_app_updates"
             android:summary="Checks the public GitHub release feed and opens Android's installer when an update is available." />
+        <com.limelight.preferences.UpdateCheckerPreference
+            android:key="app_changelog"
+            android:title="@string/changelog_title" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/category_input_settings"
         android:key="category_input_settings">

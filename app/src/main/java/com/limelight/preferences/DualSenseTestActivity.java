@@ -3,7 +3,6 @@ package com.limelight.preferences;
 import android.Manifest;
 import android.app.Activity;
 import android.content.pm.PackageManager;
-import android.hardware.BatteryState;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -19,6 +18,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.limelight.R;
+import com.limelight.binding.input.DualSenseBattery;
 import com.limelight.binding.input.DualSenseBluetoothOutput;
 import com.limelight.binding.input.DualSenseBluetoothOutput.TestConnection;
 import com.limelight.binding.input.DualSenseBluetoothOutput.TestEffect;
@@ -159,23 +159,9 @@ public final class DualSenseTestActivity extends Activity {
     }
 
     private String readBatterySummary() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            return getString(R.string.dualsense_test_battery_unavailable);
-        }
-
         List<String> levels = new ArrayList<>();
-        for (int id : InputDevice.getDeviceIds()) {
-            InputDevice device = InputDevice.getDevice(id);
-            if (!DualSenseBluetoothOutput.isDualSenseInput(device) ||
-                    !device.supportsSource(InputDevice.SOURCE_JOYSTICK)) continue;
-
-            BatteryState state = device.getBatteryState();
-            if (!state.isPresent()) continue;
-            float capacity = state.getCapacity();
-            if (capacity >= 0 && capacity <= 1) {
-                levels.add(getString(R.string.dualsense_test_battery_level,
-                        device.getControllerNumber(), Math.round(capacity * 100)));
-            }
+        for (DualSenseBattery.Level level : DualSenseBattery.readLevels()) {
+            levels.add(getString(R.string.dualsense_test_battery_level, level.controllerNumber, level.percent));
         }
         return levels.isEmpty() ? getString(R.string.dualsense_test_battery_unavailable) :
                 TextUtils.join("\n", levels);

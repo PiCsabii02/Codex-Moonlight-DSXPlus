@@ -11,8 +11,8 @@ android {
         minSdk 21
         targetSdk 36
 
-        versionName "0.8.5"
-        versionCode = 330
+        versionName "0.8.6"
+        versionCode = 331
 
         // Generate native debug symbols to allow Google Play to symbolicate our native crashes
         ndk.debugSymbolLevel = 'FULL'
@@ -138,6 +138,31 @@ android {
             // BouncyCastle includes duplicate LICENSE.md files
             excludes += '/META-INF/*.md'
         }
+    }
+}
+
+abstract class BundleChangelog extends DefaultTask {
+    @InputFile
+    abstract RegularFileProperty getChangelog()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDirectory()
+
+    @TaskAction
+    void bundle() {
+        def output = outputDirectory.get().asFile
+        output.mkdirs()
+        new File(output, 'CHANGELOG.md').bytes = changelog.get().asFile.bytes
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def bundleChangelog = tasks.register("bundle${variant.name.capitalize()}Changelog", BundleChangelog) {
+            changelog.set(rootProject.layout.projectDirectory.file('CHANGELOG.md'))
+            outputDirectory.set(layout.buildDirectory.dir("generated/changelogAssets/${variant.name}"))
+        }
+        variant.sources.assets.addGeneratedSourceDirectory(bundleChangelog) { it.outputDirectory }
     }
 }
 

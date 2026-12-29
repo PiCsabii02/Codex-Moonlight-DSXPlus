@@ -359,6 +359,27 @@
     <string name="quick_stream_settings_bitrate" translatable="false">%1$s: %2$.1f %3$s</string>
     <string name="quick_menu_monitor_switch">Switch Sunshine monitor</string>
     <string name="quick_menu_dualsense_touchpad_mouse">DualSense touchpad controls the mouse</string>
+    <string name="quick_menu_battery_percent">%1$d%%</string>
+    <string name="conn_start_app_failed">Could not start %1$s.\n\n%2$s</string>
+    <string name="conn_start_invalid_response">The host returned an invalid response. Open Sunshine on the PC and check its log.</string>
+    <string name="conn_start_tls_failed">The secure connection to the host failed. Check this PC’s pairing in Moonlight DSX+.</string>
+    <string name="conn_start_pairing_required">The host did not accept this app’s pairing. Pair this copy of Moonlight with the PC again.</string>
+    <string name="conn_start_unknown_host">The saved PC address could not be resolved. Check that the PC is online and the saved address is correct.</string>
+    <string name="conn_start_timeout">The host did not respond in time. Check that Sunshine is running and this device can reach the PC.</string>
+    <string name="conn_start_refused">The host connection was refused. Check that Sunshine is running at the saved PC address.</string>
+    <string name="conn_start_endpoint_missing">The host did not recognize the streaming request. Check that the saved address and port point to Sunshine.</string>
+    <string name="conn_start_io_failed">Communication with the host stopped during startup. Check the Sunshine log on the PC and try again.</string>
+    <string name="changelog_title">Changelog</string>
+    <string name="changelog_older">Older releases</string>
+    <string name="changelog_installed">Installed version %1$s</string>
+    <string name="changelog_version_range">Installed %1$s · Latest %2$s</string>
+    <string name="changelog_empty">No release notes are available for this version range.</string>
+    <string name="changelog_offline">GitHub is unavailable. Showing the release notes included with the app.</string>
+    <string name="changelog_apk_unavailable">The latest release does not have a verifiable update APK.</string>
+    <string name="changelog_checking">Checking GitHub…</string>
+    <string name="changelog_update_title">Moonlight DSX+ %1$s is available</string>
+    <string name="changelog_install">Download and install</string>
+    <string name="changelog_download">Download only</string>
     <string name="dualsense_touchpad_mouse_on">DualSense touchpad mouse: on</string>
     <string name="dualsense_touchpad_mouse_off">DualSense touchpad mouse: off</string>
     <string name="quick_menu_monitor_number">Monitor %1$d</string>

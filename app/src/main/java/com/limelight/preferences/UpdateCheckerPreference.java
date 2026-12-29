@@ -1,5 +1,7 @@
 package com.limelight.preferences;
 
+import com.limelight.R;
+
 import android.app.AlertDialog;
 import android.app.PendingIntent;
 import android.content.Context;
@@ -17,6 +19,10 @@ import android.os.Looper;
 import android.preference.Preference;
 import android.provider.Settings;
 import android.provider.MediaStore;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -25,10 +31,14 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.security.MessageDigest;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -39,11 +49,14 @@ public class UpdateCheckerPreference extends Preference {
     private static final String RELEASE_API =
             "https://api.github.com/repos/PiCsabii02/Codex-Moonlight-DSXPlus/releases/latest";
     private static final String APK_ASSET_NAME = "app-nonRoot-debug.apk";
+    private static final String CHANGELOG_URL =
+            "https://raw.githubusercontent.com/PiCsabii02/Codex-Moonlight-DSXPlus/main/CHANGELOG.md";
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final OkHttpClient httpClient = new OkHttpClient.Builder()
             .callTimeout(java.time.Duration.ofMinutes(5))
             .build();
+    private final OkHttpClient releaseClient = httpClient.newBuilder().callTimeout(6, TimeUnit.SECONDS).build();
 
     public UpdateCheckerPreference(Context context, android.util.AttributeSet attrs) {
         super(context, attrs);
@@ -52,17 +65,30 @@ public class UpdateCheckerPreference extends Preference {
     @Override
     protected void onClick() {
         super.onClick();
-        startUpdateCheck();
+        startCheck("app_changelog".equals(getKey()));
     }
 
     public void startUpdateCheck() {
-        setEnabled(false);
-        setSummary("Checking the public GitHub release feed…");
-        new Thread(this::checkForUpdate, "MoonlightUpdateCheck").start();
+        startCheck(false);
     }
 
-    private void checkForUpdate() {
+    private void startCheck(boolean historyOnly) {
+        setEnabled(false);
+        CharSequence previousSummary = getSummary();
+        setSummary(R.string.changelog_checking);
+        new Thread(() -> checkForUpdate(historyOnly, previousSummary), "MoonlightUpdateCheck").start();
+    }
+
+    private void checkForUpdate(boolean historyOnly, CharSequence previousSummary) {
         try {
+            String installed = getContext().getPackageManager()
+                    .getPackageInfo(getContext().getPackageName(), 0).versionName;
+            ReleaseChangelog history = new ReleaseChangelog();
+            try {
+                history.read(getContext().getAssets().open("CHANGELOG.md"));
+            } catch (IOException ignored) {
+                // The published release body can still supply the latest notes.
+            }
             Request request = new Request.Builder()
                     .url(RELEASE_API)
                     .header("Accept", "application/vnd.github+json")
@@ -70,46 +96,123 @@ public class UpdateCheckerPreference extends Preference {
                     .build();
 
             JSONObject release;
-            try (Response response = httpClient.newCall(request).execute()) {
+            try (Response response = releaseClient.newCall(request).execute()) {
                 if (!response.isSuccessful() || response.body() == null) {
-                    throw new Exception("GitHub returned HTTP " + response.code());
+                    throw new IOException("GitHub returned HTTP " + response.code());
                 }
                 release = new JSONObject(response.body().string());
-            }
-
-            String tag = release.optString("tag_name", "");
-            PackageInfo installed = getContext().getPackageManager()
-                    .getPackageInfo(getContext().getPackageName(), 0);
-            if (!isNewerVersion(tag, installed.versionName)) {
-                postMessage("You're up to date", "Installed version: " + installed.versionName);
+            } catch (IOException | org.json.JSONException e) {
+                showHistory(history, installed, installed, null, null, previousSummary,
+                        getContext().getString(R.string.changelog_offline));
                 return;
             }
 
-            JSONObject apkAsset = findApkAsset(release.optJSONArray("assets"));
-            if (apkAsset == null) {
-                throw new Exception("The latest release does not contain " + APK_ASSET_NAME);
+            String tag = release.optString("tag_name", "");
+            boolean newer = ReleaseChangelog.compare(tag, installed) > 0;
+            // Use the shipped notes when they already cover the installed and published versions.
+            if (newer) {
+                Request changelog = new Request.Builder().url(CHANGELOG_URL).build();
+                try (Response response = releaseClient.newCall(changelog).execute()) {
+                    if (response.isSuccessful() && response.body() != null) {
+                        history.read(response.body().byteStream());
+                    }
+                } catch (IOException ignored) {
+                    // Keep the shipped history and use the latest release body below.
+                }
             }
+            history.putReleaseNotes(tag, release.optString("body", "").trim());
 
-            String downloadUrl = apkAsset.optString("browser_download_url", "");
-            String digest = apkAsset.optString("digest", "");
-            if (downloadUrl.isEmpty() || !digest.startsWith("sha256:")) {
-                throw new Exception("The release APK is missing its download URL or SHA-256 digest");
-            }
-
-            String notes = release.optString("body", "").trim();
-            mainHandler.post(() -> {
-                setSummary("Update available: " + tag);
-                setEnabled(true);
-                new AlertDialog.Builder(getContext())
-                        .setTitle("Moonlight DSX+ " + tag + " is available")
-                        .setMessage(notes.isEmpty() ? "Download and install this update?" : notes)
-                        .setPositiveButton("Download and install", (dialog, which) -> downloadUpdate(downloadUrl, digest.substring(7), tag, true))
-                        .setNeutralButton("Download only", (dialog, which) -> downloadUpdate(downloadUrl, digest.substring(7), tag, false))
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .show();
-            });
+            JSONObject apkAsset = newer && !historyOnly ? findApkAsset(release.optJSONArray("assets")) : null;
+            String downloadUrl = apkAsset == null ? "" : apkAsset.optString("browser_download_url", "");
+            String digest = apkAsset == null ? "" : apkAsset.optString("digest", "");
+            boolean validApk = !downloadUrl.isEmpty() && digest.matches("sha256:[0-9a-fA-F]{64}");
+            String notice = newer && !historyOnly && !validApk ? getContext().getString(R.string.changelog_apk_unavailable) : null;
+            showHistory(history, installed, newer ? tag : installed, validApk ? downloadUrl : null,
+                    validApk ? digest.substring(7) : null, previousSummary, notice);
         } catch (Exception e) {
             postMessage("Update check failed", e.getMessage() == null ? e.toString() : e.getMessage());
+        }
+    }
+
+    private void showHistory(ReleaseChangelog history, String installed, String latest, String url,
+                             String digest, CharSequence previousSummary, String notice) {
+        mainHandler.post(() -> {
+            setSummary(previousSummary);
+            setEnabled(true);
+            Context context = getContext();
+            if (context instanceof android.app.Activity) {
+                android.app.Activity activity = (android.app.Activity) context;
+                if (activity.isFinishing() || activity.isDestroyed()) return;
+            }
+            AlertDialog.Builder dialog = new AlertDialog.Builder(context)
+                    .setTitle(url == null ? context.getString(R.string.changelog_title) :
+                            context.getString(R.string.changelog_update_title, latest))
+                    .setView(historyView(history, installed, latest, false, notice));
+            if (url == null) {
+                dialog.setPositiveButton(android.R.string.ok, null);
+            } else {
+                dialog.setPositiveButton(R.string.changelog_install,
+                                (d, which) -> downloadUpdate(url, digest, latest, true))
+                        .setNeutralButton(R.string.changelog_download,
+                                (d, which) -> downloadUpdate(url, digest, latest, false))
+                        .setNegativeButton(android.R.string.cancel, null);
+            }
+            dialog.show();
+        });
+    }
+
+    private ViewForHistory historyView(ReleaseChangelog history, String installed, String latest,
+                                       boolean older, String notice) {
+        Context context = getContext();
+        ViewForHistory view = new ViewForHistory(context);
+        if (!older) {
+            String label = ReleaseChangelog.compare(latest, installed) > 0 ?
+                    context.getString(R.string.changelog_version_range, installed, latest) :
+                    context.getString(R.string.changelog_installed, installed);
+            view.addText(label, false);
+        }
+        if (notice != null) view.addText(notice, false);
+        List<Map.Entry<String, String>> entries = history.entries(installed, latest, older);
+        for (Map.Entry<String, String> entry : entries) {
+            view.addText(entry.getKey(), true);
+            view.addText(entry.getValue().replaceAll("(?m)^- ", "• "), false);
+        }
+        if (entries.isEmpty()) view.addText(context.getString(R.string.changelog_empty), false);
+        if (!older && !history.entries(installed, latest, true).isEmpty()) {
+            Button archive = new Button(context);
+            archive.setText(R.string.changelog_older);
+            archive.setOnClickListener(v -> new AlertDialog.Builder(context).setTitle(R.string.changelog_older)
+                    .setView(historyView(history, installed, latest, true, null))
+                    .setPositiveButton(android.R.string.ok, null).show());
+            view.addView(archive);
+        }
+        return view;
+    }
+
+    private static final class ViewForHistory extends LinearLayout {
+        private final LinearLayout entries;
+        private final int spacing;
+
+        ViewForHistory(Context context) {
+            super(context);
+            spacing = Math.round(8 * getResources().getDisplayMetrics().density);
+            setOrientation(VERTICAL);
+            setPaddingRelative(spacing * 3, 0, spacing * 3, 0);
+            ScrollView scroll = new ScrollView(context);
+            entries = new LinearLayout(context);
+            entries.setOrientation(VERTICAL);
+            scroll.addView(entries);
+            addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 1));
+        }
+
+        void addText(String value, boolean heading) {
+            TextView text = new TextView(getContext());
+            text.setText(value);
+            text.setTextAppearance(getContext(), heading ? android.R.style.TextAppearance_Material_Subhead :
+                    android.R.style.TextAppearance_Material_Body1);
+            text.setPaddingRelative(0, heading ? spacing : 0, 0, spacing);
+            if (heading && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) text.setAccessibilityHeading(true);
+            entries.addView(text);
         }
     }
 
@@ -122,28 +225,6 @@ public class UpdateCheckerPreference extends Preference {
         return null;
     }
 
-    private boolean isNewerVersion(String latest, String installed) throws Exception {
-        int[] latestParts = parseVersion(latest);
-        int[] installedParts = parseVersion(installed);
-        int length = Math.max(latestParts.length, installedParts.length);
-        for (int i = 0; i < length; i++) {
-            int latestPart = i < latestParts.length ? latestParts[i] : 0;
-            int installedPart = i < installedParts.length ? installedParts[i] : 0;
-            if (latestPart != installedPart) return latestPart > installedPart;
-        }
-        return false;
-    }
-
-    private int[] parseVersion(String value) throws Exception {
-        String normalized = value == null ? "" : value.replaceFirst("^[vV]", "");
-        if (!normalized.matches("\\d+(\\.\\d+)*")) {
-            throw new Exception("Unsupported release version: " + value);
-        }
-        String[] parts = normalized.split("\\.");
-        int[] parsed = new int[parts.length];
-        for (int i = 0; i < parts.length; i++) parsed[i] = Integer.parseInt(parts[i]);
-        return parsed;
-    }
 
     private void downloadUpdate(String url, String expectedSha256, String tag, boolean install) {
         if (install && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
