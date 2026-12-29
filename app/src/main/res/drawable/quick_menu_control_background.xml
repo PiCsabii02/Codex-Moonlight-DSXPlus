@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#407FD8D2">
+    <item>
+        <selector>
+            <item android:state_focused="true">
+                <shape>
+                    <solid android:color="#294FC0B7" />
+                    <stroke android:width="2dp" android:color="#98E3DC" />
+                    <corners android:radius="8dp" />
+                </shape>
+            </item>
+            <item>
+                <shape>
+                    <solid android:color="#14FFFFFF" />
+                    <corners android:radius="8dp" />
+                </shape>
+            </item>
+        </selector>
+    </item>
+    <item android:id="@android:id/mask">
+        <shape>
+            <solid android:color="#FFFFFF" />
+            <corners android:radius="8dp" />
+        </shape>
+    </item>
+</ripple>

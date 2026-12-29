@@ -247,10 +247,31 @@
     <string name="quick_menu_customize_title">Customize quick menu</string>
     <string name="quick_menu_reorder">Change menu order</string>
     <string name="quick_menu_reorder_title">Select an item to move</string>
+    <string name="quick_menu_options">Quick menu options</string>
+    <string name="quick_menu_move_up">Move up</string>
+    <string name="quick_menu_move_down">Move down</string>
     <string name="quick_menu_close">Close</string>
     <string name="quick_menu_done">Done</string>
     <string name="quick_menu_open_keyboard">Open keyboard</string>
     <string name="quick_menu_screen_off">Black out screen</string>
+    <string name="quick_menu_blackout">Blackout</string>
+    <string name="quick_menu_blackout_help">Darkens this screen. Tap the screen or press Back to restore it.</string>
+    <string name="quick_menu_monitor">Monitor</string>
+    <string name="quick_menu_monitor_help">Choose which Sunshine display to stream.</string>
+    <string name="quick_menu_zoom_section">Zoom</string>
+    <string name="quick_menu_zoom_value">%1$.1f×</string>
+    <string name="quick_menu_zoom_minus" translatable="false">−</string>
+    <string name="quick_menu_zoom_plus" translatable="false">+</string>
+    <string name="quick_menu_zoom_out">Zoom out</string>
+    <string name="quick_menu_zoom_in">Zoom in</string>
+    <string name="quick_menu_trigger_section">Trigger settings</string>
+    <string name="quick_menu_buffer_section">Haptics buffer</string>
+    <string name="quick_menu_buffer_smooth">Smooth</string>
+    <string name="quick_menu_buffer_low_latency">Low latency</string>
+    <string name="quick_menu_touchpad_section">Touchpad speed</string>
+    <string name="quick_menu_expanded">Expanded</string>
+    <string name="quick_menu_collapsed">Collapsed</string>
+    <string name="quick_menu_slider_value">%1$s · %2$d</string>
     <string name="quick_menu_magnifier">Magnifier</string>
     <string name="quick_menu_zoom_level">Zoom level −/+</string>
     <string name="quick_menu_pinch_zoom">Three-finger zoom and pan</string>
@@ -359,7 +380,7 @@
     <string name="quick_stream_settings_bitrate" translatable="false">%1$s: %2$.1f %3$s</string>
     <string name="quick_menu_monitor_switch">Switch Sunshine monitor</string>
     <string name="quick_menu_dualsense_touchpad_mouse">DualSense touchpad controls the mouse</string>
-    <string name="quick_menu_battery_percent">%1$d%%</string>
+    <string name="quick_menu_percent">%1$d%%</string>
     <string name="conn_start_app_failed">Could not start %1$s.\n\n%2$s</string>
     <string name="conn_start_invalid_response">The host returned an invalid response. Open Sunshine on the PC and check its log.</string>
     <string name="conn_start_tls_failed">The secure connection to the host failed. Check this PC’s pairing in Moonlight DSX+.</string>

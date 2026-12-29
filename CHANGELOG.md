@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.8.8
+
+- Pin Blackout and Monitor at the top of the quick menu with icons and press-and-hold help.
+- Collapse zoom, haptics buffer, trigger settings and touchpad speed. Show current zoom and buffer settings while collapsed.
+- Move customization and section ordering into the menu header. Improve focus indicators for TV navigation.
+
 ## v0.8.7
 
 - Keep the Older releases button visible in the updater and changelog, including when you are up to date or offline.

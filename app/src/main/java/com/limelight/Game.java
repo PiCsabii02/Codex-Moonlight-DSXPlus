@@ -34,6 +34,8 @@ import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.preferences.QuickStreamSettings;
 import com.limelight.ui.GameGestures;
+import com.limelight.ui.QuickMenuLayout;
+import com.limelight.ui.QuickMenuSection;
 import com.limelight.ui.StreamView;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.ServerHelper;
@@ -69,6 +71,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.util.Rational;
 import android.view.Display;
+import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
@@ -76,6 +79,7 @@ import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.View.OnGenericMotionListener;
 import android.view.View.OnSystemUiVisibilityChangeListener;
 import android.view.View.OnTouchListener;
@@ -84,8 +88,12 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.Button;
+import android.widget.ArrayAdapter;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.view.inputmethod.InputMethodManager;
@@ -99,7 +107,14 @@ import java.lang.reflect.Method;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 
 public class Game extends Activity implements SurfaceHolder.Callback,
@@ -137,15 +152,16 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private boolean rightTriggerHeld;
     private static final long QUICK_MENU_HOLD_MS = 650;
     private AlertDialog quickMenuDialog;
+    private final Set<String> expandedQuickMenuSections = new HashSet<>();
     private KeyEvent quickMenuKeyDown;
     private boolean dualSenseTouchpadMouseSuppressed;
     private boolean lastPointerWasDualSense;
     private final int[] streamWindowLocation = new int[2];
     private static final String FLOATING_KEYBOARD_PREF = "quick_menu_floating_keyboard";
-    private static final String MONITOR_SWITCH_ITEM = "monitor_switch";
     private static final int SUNSHINE_MONITOR_COUNT = 12;
     private static final String[] QUICK_MENU_ITEMS = {
-            "screen", "stream_settings", MONITOR_SWITCH_ITEM, "magnifier", "zoom_controls", "pinch_zoom", "zoom_mouse",
+            QuickMenuLayout.BLACKOUT, "stream_settings", QuickMenuLayout.MONITOR,
+            "magnifier", "zoom_controls", "pinch_zoom", "zoom_mouse",
             "triggers", "trigger_threshold", "trigger_strength", "rumble_haptics", "audio_haptics",
             "haptic_quality", "gamepad", "stats", "touch_sensitivity"
     };
@@ -1321,50 +1337,59 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private void showQuickMenu() {
-        if (isFinishing() || isDestroyed()) return;
+        if (isFinishing() || isDestroyed() || (quickMenuDialog != null && quickMenuDialog.isShowing())) return;
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (16 * getResources().getDisplayMetrics().density);
-        content.setPadding(pad, pad, pad, pad);
+        content.setPaddingRelative(quickMenuDp(16), quickMenuDp(4), quickMenuDp(16), quickMenuDp(8));
         ScrollView scroll = new ScrollView(this);
+        scroll.setScrollbarFadingEnabled(!isTelevisionMode());
         scroll.addView(content);
 
         if (isTelevisionMode()) {
-            CheckBox touchpadMouse = new CheckBox(this);
-            touchpadMouse.setText(R.string.quick_menu_dualsense_touchpad_mouse);
+            CheckBox touchpadMouse = quickMenuCheckBox(R.string.quick_menu_dualsense_touchpad_mouse);
             touchpadMouse.setChecked(prefConfig.gamepadTouchpadAsMouse);
             touchpadMouse.setOnCheckedChangeListener((button, checked) -> setDualSenseTouchpadMouseEnabled(checked));
             content.addView(touchpadMouse);
         }
 
-        java.util.Set<String> visible = getVisibleQuickMenuItems(prefs);
-        java.util.List<String> order = getQuickMenuOrder(prefs);
-        java.util.List<String> previousOrder = java.util.Arrays.asList(
+        Set<String> visible = getVisibleQuickMenuItems(prefs);
+        List<String> order = getQuickMenuOrder(prefs);
+        List<String> previousOrder = Arrays.asList(
                 prefs.getString(QUICK_MENU_ORDER_PREF, "").split(","));
         if (prefs.contains(QUICK_MENU_VISIBLE_PREF) &&
-                (!previousOrder.contains("stream_settings") || !previousOrder.contains(MONITOR_SWITCH_ITEM))) {
+                (!previousOrder.contains("stream_settings") || !previousOrder.contains(QuickMenuLayout.MONITOR))) {
             if (!previousOrder.contains("stream_settings")) visible.add("stream_settings");
-            if (!previousOrder.contains(MONITOR_SWITCH_ITEM)) visible.add(MONITOR_SWITCH_ITEM);
+            if (!previousOrder.contains(QuickMenuLayout.MONITOR)) visible.add(QuickMenuLayout.MONITOR);
             prefs.edit()
                     .putString(QUICK_MENU_VISIBLE_PREF, android.text.TextUtils.join(",", visible))
                     .putString(QUICK_MENU_ORDER_PREF, android.text.TextUtils.join(",", order))
                     .apply();
         }
-        for (String item : order) {
-            if (visible.contains(item)) addQuickMenuItem(content, item, prefs);
+        for (Map.Entry<String, List<String>> section : QuickMenuLayout.sections(order, visible).entrySet()) {
+            String key = section.getKey();
+            switch (key) {
+                case QuickMenuLayout.ZOOM:
+                    addQuickZoomOptions(addQuickMenuSection(content, key), section.getValue(), prefs);
+                    break;
+                case QuickMenuLayout.TRIGGER:
+                    LinearLayout triggerControls = addQuickMenuSection(content, key).getControls();
+                    for (String item : section.getValue()) addQuickMenuItem(triggerControls, item, prefs);
+                    break;
+                case "haptic_quality":
+                    addHapticBufferModes(addQuickMenuSection(content, key), prefs);
+                    break;
+                case "touch_sensitivity":
+                    addTouchpadSpeed(addQuickMenuSection(content, key), prefs);
+                    break;
+                default:
+                    addQuickMenuItem(content, key, prefs);
+                    break;
+            }
         }
-        Button reorder = new Button(this);
-        reorder.setText(R.string.quick_menu_customize);
-        reorder.setOnClickListener(v -> { quickMenuDialog.dismiss(); showQuickMenuCustomize(); });
-        content.addView(reorder);
-        Button arrange = new Button(this);
-        arrange.setText(R.string.quick_menu_reorder);
-        arrange.setOnClickListener(v -> { quickMenuDialog.dismiss(); showQuickMenuOrderEditor(); });
-        content.addView(arrange);
 
         TextView battery = new TextView(this);
-        AlertDialog menu = new AlertDialog.Builder(this).setCustomTitle(createQuickMenuHeader(battery))
+        AlertDialog menu = new AlertDialog.Builder(this).setCustomTitle(createQuickMenuHeader(battery, visible))
                 .setView(scroll).setNegativeButton(R.string.quick_menu_close, null).create();
         quickMenuDialog = menu;
         menu.setOnKeyListener((dialog, keyCode, event) -> {
@@ -1373,23 +1398,27 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 return true;
             }
             View focused = menu.getCurrentFocus();
-            if (keyCode == KeyEvent.KEYCODE_BUTTON_A && focused != null && focused.isClickable()) {
-                if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) focused.performClick();
+            if (keyCode == KeyEvent.KEYCODE_BUTTON_A && focused != null && focused.isEnabled() && focused.isClickable()) {
+                if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
+                    boolean held = event.getEventTime() - event.getDownTime() >= ViewConfiguration.getLongPressTimeout();
+                    if (!held || !focused.isLongClickable() || !focused.performLongClick()) focused.performClick();
+                }
                 return true;
             }
             return false;
         });
         menu.show();
         if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) {
-            android.view.Window window = menu.getWindow();
+            Window window = menu.getWindow();
             if (window != null) {
-                int width = Math.min(Math.round(400 * getResources().getDisplayMetrics().density),
+                int width = Math.min(quickMenuDp(400),
                         getWindow().getDecorView().getWidth() * 2 / 3);
                 if (width > 0) window.setLayout(width, WindowManager.LayoutParams.MATCH_PARENT);
-                window.setGravity(android.view.Gravity.RIGHT | android.view.Gravity.CENTER_VERTICAL);
+                window.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+                window.setDimAmount(0.25f);
             }
-            if (isTelevisionMode()) content.requestFocus(android.view.View.FOCUS_DOWN);
         }
+        if (isTelevisionMode() && content.getChildCount() != 0) content.requestFocus(View.FOCUS_DOWN);
         refreshQuickMenuBattery(menu, battery);
     }
 
@@ -1400,7 +1429,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             java.util.List<String> values = new java.util.ArrayList<>();
             java.util.List<String> labels = new java.util.ArrayList<>();
             for (DualSenseBattery.Level level : levels) {
-                values.add(getString(R.string.quick_menu_battery_percent, level.percent));
+                values.add(getString(R.string.quick_menu_percent, level.percent));
                 labels.add(getString(R.string.dualsense_test_battery_level, level.controllerNumber, level.percent));
             }
             battery.setText(android.text.TextUtils.join(" · ", values));
@@ -1411,42 +1440,107 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         });
     }
 
-    private View createQuickMenuHeader(TextView battery) {
-        int pad = Math.round(16 * getResources().getDisplayMetrics().density);
+    private View createQuickMenuHeader(TextView battery, Set<String> visible) {
+        int pad = quickMenuDp(16);
         LinearLayout header = new LinearLayout(this);
-        header.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        header.setPaddingRelative(pad, pad / 2, pad, 0);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setPaddingRelative(pad, quickMenuDp(4), pad, quickMenuDp(6));
+
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(titleRow);
 
         TextView title = new TextView(this);
         title.setText(R.string.quick_menu_title);
         title.setTextAppearance(this, android.R.style.TextAppearance_Material_Title);
-        header.addView(title, new LinearLayout.LayoutParams(0,
+        titleRow.addView(title, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1));
 
         battery.setTextAppearance(this, android.R.style.TextAppearance_Material_Body2);
-        battery.setMaxWidth(pad * 7);
+        battery.setMaxWidth(quickMenuDp(100));
         battery.setSingleLine(true);
         battery.setEllipsize(android.text.TextUtils.TruncateAt.END);
         battery.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_controller_battery, 0, 0, 0);
         battery.setCompoundDrawablePadding(pad / 4);
         battery.setVisibility(View.GONE);
-        header.addView(battery, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+        titleRow.addView(battery, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        int buttonSize = Math.round(48 * getResources().getDisplayMetrics().density);
-        ImageButton keyboard = new ImageButton(this);
-        keyboard.setImageResource(R.drawable.ic_keyboard_white_24);
-        keyboard.setContentDescription(keyboardButton.getContentDescription());
-        android.util.TypedValue background = new android.util.TypedValue();
-        getTheme().resolveAttribute(android.R.attr.selectableItemBackground, background, true);
-        keyboard.setBackgroundResource(background.resourceId);
+        ImageButton keyboard = addQuickMenuHeaderIcon(titleRow, R.drawable.ic_keyboard_white_24,
+                R.string.quick_menu_open_keyboard);
         keyboard.setOnClickListener(v -> {
             keyboardAfterDialog = true;
             quickMenuDialog.dismiss();
             streamView.post(this::openKeyboardAfterDialog);
         });
-        header.addView(keyboard, new LinearLayout.LayoutParams(buttonSize, buttonSize));
+        ImageButton options = addQuickMenuHeaderIcon(titleRow, R.drawable.ic_quick_menu_more, R.string.quick_menu_options);
+        options.setOnClickListener(this::showQuickMenuOptions);
+
+        LinearLayout actions = new LinearLayout(this);
+        if (visible.contains(QuickMenuLayout.BLACKOUT)) {
+            addQuickMenuShortcut(actions, R.string.quick_menu_blackout, R.string.quick_menu_blackout_help,
+                    R.drawable.ic_screen_dim, () -> {
+                        quickMenuDialog.dismiss();
+                        activateBlackScreen();
+                    });
+        }
+        if (visible.contains(QuickMenuLayout.MONITOR)) {
+            addQuickMenuShortcut(actions, R.string.quick_menu_monitor, R.string.quick_menu_monitor_help,
+                    R.drawable.ic_quick_menu_monitor, () -> {
+                        quickMenuDialog.dismiss();
+                        showMonitorPicker();
+                    });
+        }
+        if (actions.getChildCount() > 0) {
+            LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            actionParams.topMargin = quickMenuDp(4);
+            header.addView(actions, actionParams);
+        }
         return header;
+    }
+
+    private ImageButton addQuickMenuHeaderIcon(LinearLayout row, int icon, int label) {
+        ImageButton button = new ImageButton(this);
+        button.setImageResource(icon);
+        button.setScaleType(ImageButton.ScaleType.CENTER);
+        android.util.TypedValue background = new android.util.TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackground, background, true);
+        button.setBackgroundResource(background.resourceId);
+        button.setContentDescription(getString(label));
+        button.setOnLongClickListener(v -> showQuickMenuHelp(label));
+        row.addView(button, new LinearLayout.LayoutParams(quickMenuDp(48), quickMenuDp(48)));
+        return button;
+    }
+
+    private void addQuickMenuShortcut(LinearLayout row, int label, int help, int icon, Runnable action) {
+        Button button = quickMenuButton(label);
+        button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        button.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
+        button.setCompoundDrawablePadding(quickMenuDp(8));
+        button.setOnClickListener(v -> action.run());
+        button.setOnLongClickListener(v -> showQuickMenuHelp(help));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+        if (row.getChildCount() > 0) params.setMarginStart(quickMenuDp(8));
+        row.addView(button, params);
+    }
+
+    private boolean showQuickMenuHelp(int text) {
+        Toast.makeText(this, text, Toast.LENGTH_LONG).show();
+        return true;
+    }
+
+    private void showQuickMenuOptions(View anchor) {
+        PopupMenu options = new PopupMenu(this, anchor, Gravity.END);
+        options.getMenu().add(0, R.string.quick_menu_customize, 0, R.string.quick_menu_customize);
+        options.getMenu().add(0, R.string.quick_menu_reorder, 1, R.string.quick_menu_reorder);
+        options.setOnMenuItemClickListener(item -> {
+            quickMenuDialog.dismiss();
+            if (item.getItemId() == R.string.quick_menu_customize) showQuickMenuCustomize();
+            else showQuickMenuOrderEditor();
+            return true;
+        });
+        options.show();
     }
 
     private void openKeyboardAfterDialog() {
@@ -1457,16 +1551,16 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
     }
 
-    private java.util.List<String> getQuickMenuOrder(SharedPreferences prefs) {
+    private List<String> getQuickMenuOrder(SharedPreferences prefs) {
         String defaults = android.text.TextUtils.join(",", QUICK_MENU_ITEMS);
-        java.util.List<String> order = new java.util.ArrayList<>(java.util.Arrays.asList(
+        List<String> order = new ArrayList<>(Arrays.asList(
                 prefs.getString(QUICK_MENU_ORDER_PREF, defaults).split(",")));
         // Older versions saved explicit lists before the stream settings item existed.
         if (!order.contains("stream_settings")) {
             order.add(Math.min(1, order.size()), "stream_settings");
         }
-        if (!order.contains(MONITOR_SWITCH_ITEM)) {
-            order.add(order.indexOf("stream_settings") + 1, MONITOR_SWITCH_ITEM);
+        if (!order.contains(QuickMenuLayout.MONITOR)) {
+            order.add(order.indexOf("stream_settings") + 1, QuickMenuLayout.MONITOR);
         }
         for (String item : QUICK_MENU_ITEMS) {
             if (!order.contains(item)) order.add(item);
@@ -1474,11 +1568,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         return order;
     }
 
-    private java.util.Set<String> getVisibleQuickMenuItems(SharedPreferences prefs) {
+    private Set<String> getVisibleQuickMenuItems(SharedPreferences prefs) {
         String defaults = android.text.TextUtils.join(",", QUICK_MENU_ITEMS);
-        java.util.Set<String> visible = new java.util.HashSet<>(java.util.Arrays.asList(
+        return new HashSet<>(Arrays.asList(
                 prefs.getString(QUICK_MENU_VISIBLE_PREF, defaults).split(",")));
-        return visible;
     }
 
     private void showMonitorPicker() {
@@ -1521,25 +1614,176 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
     }
 
-    private String quickMenuLabel(int index) {
-        return getString(QUICK_MENU_LABELS[index]);
+    private int quickMenuSectionLabel(String key) {
+        return switch (key) {
+            case QuickMenuLayout.ZOOM -> R.string.quick_menu_zoom_section;
+            case QuickMenuLayout.TRIGGER -> R.string.quick_menu_trigger_section;
+            case "haptic_quality" -> R.string.quick_menu_buffer_section;
+            case "touch_sensitivity" -> R.string.quick_menu_touchpad_section;
+            default -> QUICK_MENU_LABELS[Arrays.asList(QUICK_MENU_ITEMS).indexOf(key)];
+        };
+    }
+
+    private QuickMenuSection addQuickMenuSection(LinearLayout parent, String key) {
+        QuickMenuSection section = new QuickMenuSection(this, quickMenuSectionLabel(key),
+                expandedQuickMenuSections.contains(key), () -> {
+                    if (!expandedQuickMenuSections.add(key)) expandedQuickMenuSections.remove(key);
+                });
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.topMargin = quickMenuDp(4);
+        params.bottomMargin = quickMenuDp(4);
+        parent.addView(section, params);
+        return section;
+    }
+
+    private int quickMenuDp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private Button quickMenuButton(int label) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setBackgroundResource(R.drawable.quick_menu_control_background);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setMinHeight(quickMenuDp(48));
+        button.setMinimumHeight(quickMenuDp(48));
+        button.setPaddingRelative(quickMenuDp(12), quickMenuDp(6), quickMenuDp(12), quickMenuDp(6));
+        return button;
+    }
+
+    private CheckBox quickMenuCheckBox(int label) {
+        CheckBox check = new CheckBox(this);
+        check.setText(label);
+        check.setMinimumHeight(quickMenuDp(42));
+        return check;
+    }
+
+    private void addQuickZoomOptions(QuickMenuSection section, List<String> items, SharedPreferences prefs) {
+        CheckBox magnifier = quickMenuCheckBox(R.string.quick_menu_magnifier);
+        CheckBox pinch = quickMenuCheckBox(R.string.quick_menu_pinch_zoom);
+        CheckBox mouse = quickMenuCheckBox(R.string.quick_menu_zoom_mouse);
+        TextView level = new TextView(this);
+        level.setGravity(Gravity.CENTER);
+        level.setMinWidth(quickMenuDp(56));
+
+        Runnable refresh = () -> {
+            String value = getString(R.string.quick_menu_zoom_value, magnifierEnabled ? zoomLevel : 1f);
+            level.setText(value);
+            section.setSummary(value);
+            magnifier.setChecked(magnifierEnabled);
+        };
+        refresh.run();
+        magnifier.setOnClickListener(v -> {
+            magnifierEnabled = magnifier.isChecked();
+            zoomLevel = magnifierEnabled ? Math.max(1.1f, zoomLevel) : 1.0f;
+            zoomTranslateX = 0;
+            zoomTranslateY = 0;
+            applyZoomTransform();
+            prefs.edit().putFloat(zoomLevelPreference(), zoomLevel)
+                    .putBoolean("quick_menu_magnifier_enabled", magnifierEnabled).apply();
+            refresh.run();
+        });
+        pinch.setChecked(pinchZoomEnabled);
+        pinch.setOnCheckedChangeListener((button, checked) -> {
+            pinchZoomEnabled = checked;
+            prefs.edit().putBoolean("quick_menu_pinch_zoom", checked).apply();
+        });
+        mouse.setChecked(zoomFollowsMouse);
+        mouse.setOnCheckedChangeListener((button, checked) -> {
+            zoomFollowsMouse = checked;
+            if (checked) {
+                if (zoomLevel <= 1.0f) zoomLevel = 1.5f;
+                magnifierEnabled = true;
+                centerZoomOnMouse();
+            }
+            prefs.edit().putBoolean("quick_menu_zoom_follows_mouse", checked)
+                    .putBoolean("quick_menu_magnifier_enabled", magnifierEnabled)
+                    .putFloat(zoomLevelPreference(), zoomLevel).apply();
+            refresh.run();
+        });
+
+        LinearLayout stepper = new LinearLayout(this);
+        stepper.setGravity(Gravity.CENTER_VERTICAL);
+        Button minus = quickMenuButton(R.string.quick_menu_zoom_minus);
+        Button plus = quickMenuButton(R.string.quick_menu_zoom_plus);
+        minus.setContentDescription(getString(R.string.quick_menu_zoom_out));
+        plus.setContentDescription(getString(R.string.quick_menu_zoom_in));
+        minus.setOnClickListener(v -> { changeZoomLevel(-0.1f, prefs); refresh.run(); });
+        plus.setOnClickListener(v -> { changeZoomLevel(0.1f, prefs); refresh.run(); });
+        stepper.addView(minus, new LinearLayout.LayoutParams(quickMenuDp(48), quickMenuDp(48)));
+        stepper.addView(level);
+        stepper.addView(plus, new LinearLayout.LayoutParams(quickMenuDp(48), quickMenuDp(48)));
+
+        for (String item : items) {
+            View control = switch (item) {
+                case "magnifier" -> magnifier;
+                case "zoom_controls" -> stepper;
+                case "pinch_zoom" -> pinch;
+                case "zoom_mouse" -> mouse;
+                default -> throw new IllegalArgumentException(item);
+            };
+            section.getControls().addView(control);
+        }
+    }
+
+    private void addHapticBufferModes(QuickMenuSection section, SharedPreferences prefs) {
+        int[] labels = {R.string.quick_menu_haptic_auto, R.string.quick_menu_haptic_smooth,
+                R.string.quick_menu_haptic_balanced, R.string.quick_menu_haptic_low_latency};
+        int[] summaries = {R.string.quick_menu_haptic_auto, R.string.quick_menu_buffer_smooth,
+                R.string.quick_menu_haptic_balanced, R.string.quick_menu_buffer_low_latency};
+        int selected = Math.max(0, Math.min(labels.length - 1, prefs.getInt(HAPTIC_BUFFERING_MODE_PREF, 0)));
+        section.setSummary(getText(summaries[selected]));
+        RadioGroup modes = new RadioGroup(this);
+        modes.setOrientation(RadioGroup.VERTICAL);
+        int[] ids = new int[labels.length];
+        for (int i = 0; i < labels.length; i++) {
+            RadioButton button = new RadioButton(this);
+            button.setText(labels[i]);
+            button.setMinimumHeight(quickMenuDp(42));
+            ids[i] = View.generateViewId();
+            button.setId(ids[i]);
+            modes.addView(button);
+        }
+        modes.check(ids[selected]);
+        modes.setOnCheckedChangeListener((group, checkedId) -> {
+            for (int mode = 0; mode < ids.length; mode++) {
+                if (ids[mode] != checkedId) continue;
+                prefs.edit().putInt(HAPTIC_BUFFERING_MODE_PREF, mode).apply();
+                if (dualSenseOutput != null) dualSenseOutput.setHapticBufferingMode(mode);
+                if (audioRenderer != null) audioRenderer.setHapticBufferingMode(mode);
+                section.setSummary(getText(summaries[mode]));
+                break;
+            }
+        });
+        section.getControls().addView(modes);
+        TextView hint = new TextView(this);
+        hint.setText(R.string.quick_menu_haptic_buffer_description);
+        section.getControls().addView(hint);
+    }
+
+    private void addTouchpadSpeed(QuickMenuSection section, SharedPreferences prefs) {
+        int initial = Math.round(touchpadMouseSensitivity * 100);
+        section.setSummary(getString(R.string.quick_menu_percent, initial));
+        addQuickSeekBar(section.getControls(), getString(R.string.quick_menu_touch_sensitivity), 25, 200,
+                initial, value -> {
+                    touchpadMouseSensitivity = value / 100.0f;
+                    prefs.edit().putInt("quick_menu_touch_sensitivity", value).apply();
+                    section.setSummary(getString(R.string.quick_menu_percent, value));
+                });
+        TextView hint = new TextView(this);
+        hint.setText(R.string.quick_menu_touch_sensitivity_hint);
+        section.getControls().addView(hint);
     }
 
     private void addQuickMenuItem(LinearLayout content, String item, SharedPreferences prefs) {
         switch (item) {
-            case MONITOR_SWITCH_ITEM: {
-                Button button = new Button(this);
-                button.setText(R.string.quick_menu_monitor_switch);
-                button.setOnClickListener(v -> {
-                    quickMenuDialog.dismiss();
-                    showMonitorPicker();
-                });
-                content.addView(button);
-                break;
-            }
             case "stream_settings": {
-                Button button = new Button(this);
-                button.setText(R.string.quick_stream_settings_title);
+                Button button = quickMenuButton(R.string.quick_stream_settings_title);
+                button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                button.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_quick_menu_next, 0);
                 button.setOnClickListener(v -> {
                     quickMenuDialog.dismiss();
                     new QuickStreamSettings(this, prefs).show(this::showQuickMenu, this::reconnectToCurrentSession);
@@ -1547,63 +1791,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 content.addView(button);
                 break;
             }
-            case "screen": {
-                Button button = new Button(this);
-                button.setText(R.string.quick_menu_screen_off);
-                button.setOnClickListener(v -> { quickMenuDialog.dismiss(); activateBlackScreen(); });
-                content.addView(button);
-                break;
-            }
-            case "magnifier": {
-                CheckBox check = new CheckBox(this);
-                check.setText(R.string.quick_menu_magnifier);
-                check.setChecked(magnifierEnabled);
-                check.setOnCheckedChangeListener((b, checked) -> {
-                    magnifierEnabled = checked;
-                    zoomLevel = checked ? Math.max(1.1f, zoomLevel) : 1.0f;
-                    zoomTranslateX = 0;
-                    zoomTranslateY = 0;
-                    applyZoomTransform();
-                    prefs.edit().putFloat(zoomLevelPreference(), zoomLevel)
-                            .putBoolean("quick_menu_magnifier_enabled", checked).apply();
-                });
-                content.addView(check);
-                break;
-            }
-            case "zoom_controls": {
-                LinearLayout row = new LinearLayout(this);
-                row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-                Button minus = new Button(this); minus.setText("−");
-                Button plus = new Button(this); plus.setText("+");
-                TextView level = new TextView(this); level.setText(String.format(java.util.Locale.US, "  %.1f×  ", zoomLevel));
-                minus.setOnClickListener(v -> changeZoomLevel(-0.1f, level, prefs));
-                plus.setOnClickListener(v -> changeZoomLevel(0.1f, level, prefs));
-                row.addView(minus); row.addView(level); row.addView(plus); content.addView(row);
-                break;
-            }
-            case "pinch_zoom": {
-                CheckBox check = new CheckBox(this); check.setText(R.string.quick_menu_pinch_zoom); check.setChecked(pinchZoomEnabled);
-                check.setOnCheckedChangeListener((b, checked) -> { pinchZoomEnabled = checked; prefs.edit().putBoolean("quick_menu_pinch_zoom", checked).apply(); });
-                content.addView(check); break;
-            }
-            case "zoom_mouse": {
-                CheckBox check = new CheckBox(this); check.setText(R.string.quick_menu_zoom_mouse); check.setChecked(zoomFollowsMouse);
-                check.setOnCheckedChangeListener((b, checked) -> {
-                    zoomFollowsMouse = checked;
-                    if (checked) {
-                        if (zoomLevel <= 1.0f) zoomLevel = 1.5f;
-                        magnifierEnabled = true;
-                        centerZoomOnMouse();
-                    }
-                    prefs.edit().putBoolean("quick_menu_zoom_follows_mouse", checked)
-                            .putBoolean("quick_menu_magnifier_enabled", magnifierEnabled)
-                            .putFloat(zoomLevelPreference(), zoomLevel).apply();
-                });
-                content.addView(check); break;
-            }
             case "triggers": {
-                CheckBox check = new CheckBox(this);
-                check.setText(R.string.quick_menu_trigger_vibration);
+                CheckBox check = quickMenuCheckBox(R.string.quick_menu_trigger_vibration);
                 check.setChecked(prefs.getBoolean("checkbox_dualsense_trigger_rumble_assist", true));
                 check.setOnCheckedChangeListener((b, checked) -> {
                     prefs.edit().putBoolean("checkbox_dualsense_trigger_rumble_assist", checked).apply();
@@ -1623,46 +1812,19 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                         value -> { prefs.edit().putInt(PreferenceConfiguration.TRIGGER_RUMBLE_STRENGTH_PREF_STRING, value).apply(); updateTriggerRumbleSettings(prefs); });
                 break;
             case "rumble_haptics": {
-                CheckBox check = new CheckBox(this); check.setText(R.string.quick_menu_rumble_haptics);
+                CheckBox check = quickMenuCheckBox(R.string.quick_menu_rumble_haptics);
                 check.setChecked(prefs.getBoolean("checkbox_dualsense_rumble_to_haptics", false));
                 check.setOnCheckedChangeListener((b, checked) -> { prefs.edit().putBoolean("checkbox_dualsense_rumble_to_haptics", checked).apply(); updateAudioHapticSettings(prefs); });
                 content.addView(check); break;
             }
             case "audio_haptics": {
-                CheckBox check = new CheckBox(this); check.setText(R.string.quick_menu_audio_haptics);
+                CheckBox check = quickMenuCheckBox(R.string.quick_menu_audio_haptics);
                 check.setChecked(prefs.getBoolean("checkbox_dualsense_audio_haptics", true));
                 check.setOnCheckedChangeListener((b, checked) -> { prefs.edit().putBoolean("checkbox_dualsense_audio_haptics", checked).apply(); updateAudioHapticSettings(prefs); });
                 content.addView(check); break;
             }
-            case "haptic_quality": {
-                content.addView(new TextView(this) {{
-                    setText(R.string.quick_menu_haptic_buffer_description);
-                    setPadding(0, 0, 0, 8);
-                }});
-                android.widget.RadioGroup modes = new android.widget.RadioGroup(this);
-                modes.setOrientation(android.widget.RadioGroup.VERTICAL);
-                int[] labels = {R.string.quick_menu_haptic_auto, R.string.quick_menu_haptic_smooth,
-                        R.string.quick_menu_haptic_balanced, R.string.quick_menu_haptic_low_latency};
-                int selected = Math.max(0, Math.min(3, prefs.getInt(HAPTIC_BUFFERING_MODE_PREF, 0)));
-                for (int i = 0; i < labels.length; i++) {
-                    android.widget.RadioButton button = new android.widget.RadioButton(this);
-                    button.setText(labels[i]);
-                    button.setId(100 + i);
-                    modes.addView(button);
-                }
-                modes.check(100 + selected);
-                modes.setOnCheckedChangeListener((group, checkedId) -> {
-                    int mode = Math.max(0, Math.min(3, checkedId - 100));
-                    prefs.edit().putInt(HAPTIC_BUFFERING_MODE_PREF, mode).apply();
-                    if (dualSenseOutput != null) dualSenseOutput.setHapticBufferingMode(mode);
-                    if (audioRenderer != null) audioRenderer.setHapticBufferingMode(mode);
-                });
-                content.addView(modes);
-                break;
-            }
             case "gamepad": {
-                CheckBox check = new CheckBox(this);
-                check.setText(R.string.quick_menu_gamepad);
+                CheckBox check = quickMenuCheckBox(R.string.quick_menu_gamepad);
                 check.setChecked(gamepadOverlayEnabled);
                 check.setOnCheckedChangeListener((b, checked) -> {
                     gamepadOverlayEnabled = checked;
@@ -1681,8 +1843,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 break;
             }
             case "stats": {
-                CheckBox check = new CheckBox(this);
-                check.setText(R.string.quick_menu_stats);
+                CheckBox check = quickMenuCheckBox(R.string.quick_menu_stats);
                 check.setChecked(statsOverlayEnabled);
                 check.setOnCheckedChangeListener((b, checked) -> {
                     statsOverlayEnabled = checked;
@@ -1693,16 +1854,6 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 content.addView(check);
                 break;
             }
-            case "touch_sensitivity":
-                addQuickSeekBar(content, getString(R.string.quick_menu_touch_sensitivity), 25, 200,
-                        Math.round(touchpadMouseSensitivity * 100), value -> {
-                            touchpadMouseSensitivity = value / 100.0f;
-                            prefs.edit().putInt("quick_menu_touch_sensitivity", value).apply();
-                        });
-                TextView hint = new TextView(this);
-                hint.setText(R.string.quick_menu_touch_sensitivity_hint);
-                content.addView(hint);
-                break;
         }
     }
 
@@ -1711,16 +1862,19 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private void addQuickSeekBar(LinearLayout content, String title, int minimum, int maximum,
                                  int initial, QuickMenuValueChanged changed) {
         TextView label = new TextView(this);
-        label.setText(title + ": " + initial);
+        label.setText(getString(R.string.quick_menu_slider_value, title, initial));
         content.addView(label);
         SeekBar seek = new SeekBar(this);
+        seek.setId(View.generateViewId());
+        label.setLabelFor(seek.getId());
+        seek.setMinimumHeight(quickMenuDp(40));
         seek.setMax(maximum - minimum);
         seek.setProgress(Math.max(0, Math.min(maximum - minimum, initial - minimum)));
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 int value = minimum + progress;
-                label.setText(title + ": " + value);
-                changed.changed(value);
+                label.setText(getString(R.string.quick_menu_slider_value, title, value));
+                if (fromUser) changed.changed(value);
             }
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) { }
@@ -1747,18 +1901,17 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     private void showQuickMenuCustomize() {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
-        java.util.Set<String> visible = getVisibleQuickMenuItems(prefs);
+        Set<String> visible = getVisibleQuickMenuItems(prefs);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
+        list.setPaddingRelative(quickMenuDp(16), 0, quickMenuDp(16), quickMenuDp(8));
         ScrollView scroll = new ScrollView(this); scroll.addView(list);
-        CheckBox floatingKeyboard = new CheckBox(this);
-        floatingKeyboard.setText(R.string.quick_menu_floating_keyboard);
+        CheckBox floatingKeyboard = quickMenuCheckBox(R.string.quick_menu_floating_keyboard);
         floatingKeyboard.setChecked(prefs.getBoolean(FLOATING_KEYBOARD_PREF, false));
         list.addView(floatingKeyboard);
         for (int i = 0; i < QUICK_MENU_ITEMS.length; i++) {
             String key = QUICK_MENU_ITEMS[i];
-            CheckBox check = new CheckBox(this);
-            check.setText(quickMenuLabel(i));
+            CheckBox check = quickMenuCheckBox(QUICK_MENU_LABELS[i]);
             check.setChecked(visible.contains(key));
             check.setOnCheckedChangeListener((button, checked) -> { if (checked) visible.add(key); else visible.remove(key); });
             list.addView(check);
@@ -1772,7 +1925,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     updateFloatingKeyboardVisibility();
                     showQuickMenu();
                 })
-                .setNegativeButton(android.R.string.cancel, (dialog, which) -> showQuickMenu()).show();
+                .setNegativeButton(android.R.string.cancel, (dialog, which) -> showQuickMenu())
+                .setOnCancelListener(dialog -> showQuickMenu()).show();
     }
 
     private float maxZoomLevel() {
@@ -1783,10 +1937,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         return usePortraitStream() ? "quick_menu_portrait_zoom_level" : "quick_menu_zoom_level";
     }
 
-    private void changeZoomLevel(float delta, TextView label, SharedPreferences prefs) {
+    private void changeZoomLevel(float delta, SharedPreferences prefs) {
         zoomLevel = Math.max(1.0f, Math.min(maxZoomLevel(), Math.round((zoomLevel + delta) * 10) / 10f));
         magnifierEnabled = zoomLevel > 1.0f;
-        label.setText(String.format(Locale.US, "  %.1f×  ", zoomLevel));
         if (zoomFollowsMouse) centerZoomOnMouse();
         else applyZoomTransform();
         prefs.edit().putFloat(zoomLevelPreference(), zoomLevel)
@@ -1923,23 +2076,39 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     private void showQuickMenuOrderEditor() {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
-        java.util.List<String> order = getQuickMenuOrder(prefs);
+        Map<String, List<String>> sections = QuickMenuLayout.sections(getQuickMenuOrder(prefs),
+                new HashSet<>(Arrays.asList(QUICK_MENU_ITEMS)));
+        List<String> order = new ArrayList<>(sections.keySet());
+        ArrayAdapter<String> labels = new ArrayAdapter<>(this, android.R.layout.select_dialog_singlechoice);
+        for (String section : order) labels.add(getString(quickMenuSectionLabel(section)));
+
         final int[] selected = {0};
-        String[] currentLabels = new String[order.size()];
-        for (int i = 0; i < order.size(); i++) {
-            int index = java.util.Arrays.asList(QUICK_MENU_ITEMS).indexOf(order.get(i));
-            currentLabels[i] = index >= 0 ? quickMenuLabel(index) : order.get(i);
-        }
-        new AlertDialog.Builder(this).setTitle(R.string.quick_menu_reorder_title)
-                .setSingleChoiceItems(currentLabels, 0, (dialog, which) -> selected[0] = which)
-                .setPositiveButton("Fel", (dialog, which) -> {
-                    int i = selected[0]; if (i > 0) java.util.Collections.swap(order, i, i - 1);
-                    prefs.edit().putString(QUICK_MENU_ORDER_PREF, android.text.TextUtils.join(",", order)).apply(); showQuickMenu();
-                })
-                .setNeutralButton("Le", (dialog, which) -> {
-                    int i = selected[0]; if (i < order.size() - 1) java.util.Collections.swap(order, i, i + 1);
-                    prefs.edit().putString(QUICK_MENU_ORDER_PREF, android.text.TextUtils.join(",", order)).apply(); showQuickMenu();
-                }).setNegativeButton(R.string.quick_menu_done, null).show();
+        AlertDialog editor = new AlertDialog.Builder(this).setTitle(R.string.quick_menu_reorder_title)
+                .setSingleChoiceItems(labels, 0, (dialog, which) -> selected[0] = which)
+                .setPositiveButton(R.string.quick_menu_move_up, null)
+                .setNeutralButton(R.string.quick_menu_move_down, null)
+                .setNegativeButton(R.string.quick_menu_done, (dialog, which) -> showQuickMenu())
+                .setOnCancelListener(dialog -> showQuickMenu()).show();
+
+        QuickMenuValueChanged move = direction -> {
+            int target = selected[0] + direction;
+            if (target < 0 || target >= order.size()) return;
+            Collections.swap(order, selected[0], target);
+            selected[0] = target;
+            labels.clear();
+            List<String> itemOrder = new ArrayList<>();
+            itemOrder.add(QuickMenuLayout.BLACKOUT);
+            itemOrder.add(QuickMenuLayout.MONITOR);
+            for (String section : order) {
+                labels.add(getString(quickMenuSectionLabel(section)));
+                itemOrder.addAll(sections.get(section));
+            }
+            editor.getListView().setItemChecked(target, true);
+            editor.getListView().smoothScrollToPosition(target);
+            prefs.edit().putString(QUICK_MENU_ORDER_PREF, android.text.TextUtils.join(",", itemOrder)).apply();
+        };
+        editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> move.changed(-1));
+        editor.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> move.changed(1));
     }
 
     private void activateBlackScreen() {
